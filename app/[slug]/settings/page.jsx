@@ -15,7 +15,7 @@ import { useMutation } from "@/hooks/useMutation";
 import { validateForm } from "@/utils/formValidator";
 import { CameraIcon } from "@phosphor-icons/react";
 import { Loader2, MapPin, PenIcon } from "lucide-react";
-import { useParams, useSearchParams } from "next/navigation";
+import { usePathname, useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import Link from "next/link";
@@ -27,6 +27,38 @@ import BillingUsage from "@/components/settings/BillingUsage";
 import Locations, { getLocationLabel } from "@/components/settings/Locations";
 import Notifications from "@/components/settings/Notifications";
 import BusinessSettingsForm from "@/components/settings/BusinessSettingsForm";
+import Deposits from "@/components/settings/Deposits";
+import { slugifyText } from "@/lib/utils";
+
+const SETTINGS_TABS = [
+  { value: "business-profile", label: "Business Profile" },
+  { value: "business-preferences", label: "Business Preferences" },
+  { value: "businesshours", label: "Business Hours" },
+  { value: "locations", label: "Business Locations" },
+  { value: "payments", label: "Payments" },
+  { value: "deposits", label: "Deposits" },
+  { value: "notifications", label: "Notifications" },
+  { value: "team", label: "Team & Access" },
+  { value: "profile", label: "My Profile" },
+  { value: "security", label: "Security & Account" },
+  { value: "photos", label: "Photos" },
+  { value: "billing", label: "Billing & Usage" },
+];
+const DEFAULT_TAB = SETTINGS_TABS[0].value;
+
+function resolveTab(value) {
+  return SETTINGS_TABS.some((tab) => tab.value === value) ? value : DEFAULT_TAB;
+}
+
+const BUSINESS_PROFILE_FIELDS = ["name", "phone", "categoryId", "description", "cancellation_policy"];
+
+function pickBusinessProfile(source) {
+  return {
+    ...Object.fromEntries(BUSINESS_PROFILE_FIELDS.map((field) => [field, source?.[field] || ""])),
+    firstname: source?.user?.firstname || "",
+    lastname: source?.user?.lastname || "",
+  };
+}
 
 const emptyOwner = { firstname: "", lastname: "", email: "" };
 
@@ -64,14 +96,19 @@ function normalizeBusinessForm(data) {
 export default function SettingsPage() {
   const searchParams = useSearchParams();
   const params = useParams();
+  const router = useRouter();
+  const pathname = usePathname();
   const selectedLocationFromSidebar = searchParams.get("locationId") || "";
 
   const [vendorId, setVendorId] = useState(null);
   const [form, setForm] = useState(initialForm);
+  const [savedForm, setSavedForm] = useState(initialForm);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [categories, setCategories] = useState([]);
-  const [activeTab, setActiveTab] = useState(searchParams.get("tab") || "business-profile");
+  const [activeTab, setActiveTab] = useState(resolveTab(searchParams.get("tab")));
+  const [savingProfile, setSavingProfile] = useState(false);
+  const hasLoadedBusiness = useRef(false);
   const [formErrors, setFormErrors] = useState({});
   const [photos, setPhotos] = useState([]);
   const [dateFilter, setDateFilter] = useState("all");
@@ -92,9 +129,34 @@ export default function SettingsPage() {
     categoryId: { required: true, message: "Category is required" },
   };
 
+  const businessProfile = useMemo(() => pickBusinessProfile(form), [form]);
+  const savedBusinessProfile = useMemo(() => pickBusinessProfile(savedForm), [savedForm]);
+  const businessDetailsDirty = BUSINESS_PROFILE_FIELDS.some((field) => businessProfile[field] !== savedBusinessProfile[field]);
+  const nextSlug = slugifyText(form.name);
+  const nameChangesSlug = Boolean(form.name?.trim()) && form.name !== savedForm.name && nextSlug !== params.slug;
+  const ownerDirty = businessProfile.firstname !== savedBusinessProfile.firstname || businessProfile.lastname !== savedBusinessProfile.lastname;
+
   useEffect(() => {
-    setActiveTab(searchParams.get("tab") || "business-profile");
+    setActiveTab(resolveTab(searchParams.get("tab")));
   }, [searchParams]);
+
+  // Keep the selected tab in the URL so refreshes, back/forward and shared links land on it.
+  const handleTabChange = (value) => {
+    const nextTab = resolveTab(value);
+    setActiveTab(nextTab);
+    const nextParams = new URLSearchParams(searchParams.toString());
+    if (nextTab === DEFAULT_TAB) nextParams.delete("tab");
+    else nextParams.set("tab", nextTab);
+    const query = nextParams.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  };
+
+  const followSlugChange = (updatedSlug) => {
+    if (!updatedSlug || updatedSlug === params.slug) return;
+    const query = searchParams.toString();
+    const nextPath = pathname.replace(`/${params.slug}`, `/${updatedSlug}`);
+    router.replace(query ? `${nextPath}?${query}` : nextPath, { scroll: false });
+  };
 
   useEffect(() => {
     let isActive = true;
@@ -142,7 +204,9 @@ export default function SettingsPage() {
     const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/businesses/${encodeURIComponent(vendorId)}${locationQuery}`, { cache: "no-store" });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Unable to load business profile.");
-    setForm(normalizeBusinessForm(data));
+    const normalized = normalizeBusinessForm(data);
+    setForm(normalized);
+    setSavedForm(normalized);
     await resolveProfileImageUrl(data.image);
     setError("");
   };
@@ -278,12 +342,24 @@ export default function SettingsPage() {
   useEffect(() => {
     if (!vendorId) return;
 
-    setLoading(true);
-    refreshPhotos();
+    // Only block the whole page on the first load. Switching location from the sidebar
+    // refreshes data in place so open tabs keep their state.
+    const isFirstLoad = !hasLoadedBusiness.current;
+    if (isFirstLoad) {
+      setLoading(true);
+      refreshPhotos();
+    }
     refreshBusiness()
+      .then(() => {
+        hasLoadedBusiness.current = true;
+      })
       .catch((err) => {
-        setError(err.message || "Unable to load business profile.");
-        setForm(initialForm);
+        if (isFirstLoad) {
+          setError(err.message || "Unable to load business profile.");
+          setForm(initialForm);
+        } else {
+          toast.error(err.message || "Unable to load the selected location.");
+        }
       })
       .finally(() => setLoading(false));
   }, [vendorId, selectedLocationFromSidebar]);
@@ -304,28 +380,68 @@ export default function SettingsPage() {
     if (Object.keys(errors).length > 0) return;
 
     try {
-      await updateBusiness({
+      // Owner name edits live on the My Profile tab, so send the last saved owner here.
+      const result = await updateBusiness({
         name: form.name,
         categoryId: form.categoryId,
         phone: form.phone,
         description: form.description,
         cancellation_policy: form.cancellation_policy,
-        user: form.user,
+        user: { firstname: savedForm.user?.firstname, lastname: savedForm.user?.lastname },
       });
       await refreshBusiness(selectedLocationId);
+      window.dispatchEvent(new Event("vendor-profile-image-updated"));
       toast.success("Business profile updated.");
+      followSlugChange(result?.slug);
     } catch (err) {
       toast.error(err.message || "Failed to update business profile.");
     }
   };
 
-  const handleCancelDetails = async () => {
+  const handleCancelDetails = () => {
     setFormErrors({});
-    try {
-      await refreshBusiness(selectedLocationId);
-    } catch (err) {
-      toast.error(err.message || "Failed to discard business profile changes.");
+    setForm((current) => ({
+      ...current,
+      ...Object.fromEntries(BUSINESS_PROFILE_FIELDS.map((field) => [field, savedForm[field]])),
+    }));
+  };
+
+  const handleProfileSubmit = async (event) => {
+    event.preventDefault();
+    const firstname = form.user?.firstname?.trim() || "";
+    const lastname = form.user?.lastname?.trim() || "";
+    if (!firstname) {
+      setFormErrors((current) => ({ ...current, firstname: "First name is required" }));
+      return;
     }
+    setFormErrors((current) => ({ ...current, firstname: undefined }));
+    setSavingProfile(true);
+    try {
+      // The business endpoint requires the business fields, so resend the saved values
+      // untouched; any unsaved Business Profile edits are not included.
+      const result = await updateBusiness({
+        name: savedForm.name,
+        categoryId: savedForm.categoryId,
+        phone: savedForm.phone,
+        description: savedForm.description,
+        cancellation_policy: savedForm.cancellation_policy,
+        user: { firstname, lastname },
+      });
+      const unsavedBusinessFields = Object.fromEntries(BUSINESS_PROFILE_FIELDS.map((field) => [field, form[field]]));
+      await refreshBusiness(selectedLocationId);
+      if (businessDetailsDirty) setForm((current) => ({ ...current, ...unsavedBusinessFields }));
+      toast.success("Profile updated.");
+      followSlugChange(result?.slug);
+    } catch (err) {
+      toast.error(err.message || "Failed to update profile.");
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleCancelProfile = () => {
+    setFormErrors((current) => ({ ...current, firstname: undefined }));
+    setForm((current) => ({ ...current, user: { ...(current.user || emptyOwner), firstname: savedForm.user?.firstname || "", lastname: savedForm.user?.lastname || "" } }));
   };
 
   return (
@@ -344,19 +460,15 @@ export default function SettingsPage() {
           </Alert>
         ) : (
           <>
-            <Tabs value={activeTab} onValueChange={setActiveTab} className="grid items-start gap-6 md:grid-cols-[220px_minmax(0,1fr)]">
+            <Tabs value={activeTab} onValueChange={handleTabChange} className="grid items-start gap-6 md:grid-cols-[220px_minmax(0,1fr)]">
               <TabsList className="flex h-auto w-full flex-row flex-wrap items-start justify-start gap-1 md:sticky md:top-4 md:flex-col md:items-stretch" variant="line">
-                <TabsTrigger value="business-profile" className="justify-start">Business Profile</TabsTrigger>
-                <TabsTrigger value="business-preferences" className="justify-start">Business Preferences</TabsTrigger>
-                <TabsTrigger value="businesshours" className="justify-start">Business Hours</TabsTrigger>
-                <TabsTrigger value="locations" className="justify-start">Business Locations</TabsTrigger>
-                <TabsTrigger value="payments" className="justify-start">Payments</TabsTrigger>
-                <TabsTrigger value="notifications" className="justify-start">Notifications</TabsTrigger>
-                <TabsTrigger value="team" className="justify-start">Team & Access</TabsTrigger>
-                <TabsTrigger value="profile" className="justify-start">My Profile</TabsTrigger>
-                <TabsTrigger value="security" className="justify-start">Security & Account</TabsTrigger>
-                <TabsTrigger value="photos" className="justify-start">Photos</TabsTrigger>
-                <TabsTrigger value="billing" className="justify-start">Billing & Usage</TabsTrigger>
+                {SETTINGS_TABS.map((tab) => (
+                  <TabsTrigger key={tab.value} value={tab.value} className="justify-start">
+                    {tab.label}
+                    {tab.value === "business-profile" && businessDetailsDirty && <span className="ml-2 size-1.5 rounded-full bg-primary" aria-label="Unsaved changes" />}
+                    {tab.value === "profile" && ownerDirty && <span className="ml-2 size-1.5 rounded-full bg-primary" aria-label="Unsaved changes" />}
+                  </TabsTrigger>
+                ))}
               </TabsList>
 
               <TabsContent value="business-profile" className="mt-0 min-w-0">
@@ -385,6 +497,11 @@ export default function SettingsPage() {
                     </Label>
                     <Input name="name" value={form.name || ""} onChange={handleChange} placeholder="Business Name" />
                     {formErrors.name && <p className="text-sm text-red-500">{formErrors.name}</p>}
+                    {nameChangesSlug && (
+                      <p className="text-sm text-amber-600">
+                        Renaming changes your booking link to <span className="font-medium">/book/{nextSlug}</span>. Links you shared before will stop working.
+                      </p>
+                    )}
                   </div>
                   <div className="card-value">
                     <Label htmlFor="business-phone">Business Phone</Label>
@@ -417,29 +534,75 @@ export default function SettingsPage() {
                     <Textarea name="cancellation_policy" value={form.cancellation_policy || ""} onChange={handleChange} className="h-40" />
                   </div>
                   <div className="flex flex-row gap-2">
-                    <Button type="submit" disabled={savingBusiness}>
-                      {savingBusiness ? "Saving..." : "Save"}
+                    <Button type="submit" disabled={savingBusiness || !businessDetailsDirty}>
+                      {savingBusiness && !savingProfile && <Loader2 className="mr-2 size-4 animate-spin" />}
+                      {savingBusiness && !savingProfile ? "Saving..." : "Save"}
                     </Button>
-                    <Button type="button" variant="outline" onClick={handleCancelDetails}>
+                    <Button type="button" variant="outline" onClick={handleCancelDetails} disabled={savingBusiness || !businessDetailsDirty}>
                       Cancel
                     </Button>
                   </div>
                 </form>
               </TabsContent>
               <TabsContent value="business-preferences" className="mt-0 min-w-0">
-                <BusinessSettingsForm slug={params.slug} />
+                <BusinessSettingsForm slug={params.slug} onNavigateTab={handleTabChange} />
+              </TabsContent>
+              <TabsContent value="deposits" className="mt-0 min-w-0">
+                <Deposits slug={params.slug} onNavigateTab={handleTabChange} />
               </TabsContent>
               <TabsContent value="profile" className="mt-0 min-w-0">
-                <div className="flex-1">
-                  <div className="grid grid-cols-12 gap-3">
-                    <HeaderValue label="Email" value={ownerEmail || "-"} />
-                    <HeaderValue label="Joined Date" value={form.joinedAt || "-"} />
-                    <HeaderValue label="Trial Ends On" value={form.trialEndsAt || "-"} />
-                    <HeaderValue label="Profile Completed" value={form.isComplete || form.isCompleted ? "Yes" : "No"} />
-                    <HeaderValue label="Status" value={form.status || "-"} />
-                    <HeaderValue label="Name" value={ownerName} />
-                    <HeaderValue label="Phone" value={selectedLocationPhone} />
-                  </div>
+                <div className="space-y-6">
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Account overview</CardTitle>
+                      <CardDescription>Details of the account that owns this business.</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="grid grid-cols-12 gap-3">
+                        <HeaderValue label="Name" value={ownerName} />
+                        <HeaderValue label="Email" value={ownerEmail || "-"} />
+                        <HeaderValue label="Phone" value={selectedLocationPhone} />
+                        <HeaderValue label="Status" value={form.status || "-"} />
+                        <HeaderValue label="Joined Date" value={form.joinedAt || "-"} />
+                        <HeaderValue label="Trial Ends On" value={form.trialEndsAt || "-"} />
+                        <HeaderValue label="Profile Completed" value={form.isComplete || form.isCompleted ? "Yes" : "No"} />
+                      </div>
+                    </CardContent>
+                  </Card>
+                  <form onSubmit={handleProfileSubmit}>
+                    <Card>
+                      <CardHeader>
+                        <CardTitle>Personal details</CardTitle>
+                        <CardDescription>Your name as the business owner. Your login email can&apos;t be changed here.</CardDescription>
+                      </CardHeader>
+                      <CardContent className="grid gap-5 md:grid-cols-2">
+                        <div className="space-y-2">
+                          <Label htmlFor="owner-firstname">
+                            First name <span className="astrick">*</span>
+                          </Label>
+                          <Input id="owner-firstname" name="firstname" autoComplete="given-name" value={form.user?.firstname || ""} onChange={handleChange} />
+                          {formErrors.firstname && <p className="text-sm text-red-500">{formErrors.firstname}</p>}
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="owner-lastname">Last name</Label>
+                          <Input id="owner-lastname" name="lastname" autoComplete="family-name" value={form.user?.lastname || ""} onChange={handleChange} />
+                        </div>
+                        <div className="space-y-2 md:col-span-2">
+                          <Label htmlFor="owner-email">Email</Label>
+                          <Input id="owner-email" type="email" value={ownerEmail} disabled readOnly />
+                        </div>
+                      </CardContent>
+                      <CardFooter className="flex gap-2">
+                        <Button type="submit" disabled={savingBusiness || !ownerDirty}>
+                          {savingProfile && <Loader2 className="mr-2 size-4 animate-spin" />}
+                          {savingProfile ? "Saving..." : "Save"}
+                        </Button>
+                        <Button type="button" variant="outline" onClick={handleCancelProfile} disabled={savingBusiness || !ownerDirty}>
+                          Cancel
+                        </Button>
+                      </CardFooter>
+                    </Card>
+                  </form>
                 </div>
               </TabsContent>
               <TabsContent value="team" className="mt-0 min-w-0">
@@ -483,17 +646,17 @@ export default function SettingsPage() {
                 <GalleryGrid photos={photos} dateFilter={dateFilter} />
               </TabsContent>
 
-              <TabsContent value="businesshours">
-                <BusinessHours vendorId={form.id} locationId={selectedLocationId} initialHours={form.businessHours || []} onSaved={() => refreshBusiness(selectedLocationId)} />
+              <TabsContent value="businesshours" className="mt-0 min-w-0">
+                <BusinessHours vendorId={form.id} locationId={selectedLocationId} locationName={getLocationLabel(selectedLocation)} initialHours={form.businessHours || []} onSaved={() => refreshBusiness(selectedLocationId)} />
               </TabsContent>
 
-              <TabsContent value="locations">
+              <TabsContent value="locations" className="mt-0 min-w-0">
                 <Locations form={form} selectedLocationId={selectedLocationId} refreshBusiness={refreshBusiness} />
               </TabsContent>
-              <TabsContent value="payments">
+              <TabsContent value="payments" className="mt-0 min-w-0">
                 <Payment />
               </TabsContent>
-              <TabsContent value="billing">
+              <TabsContent value="billing" className="mt-0 min-w-0">
                 <BillingUsage />
               </TabsContent>
               <TabsContent value="notifications" className="mt-0 min-w-0">

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getVendorSettings } from "@/lib/business-settings";
 import { validateServicePaymentConfiguration } from "@/lib/booking-deposit";
+import { assertBusinessAccess } from "@/lib/settings-access";
 
 export async function POST(req) {
   try {
@@ -34,13 +35,11 @@ export async function POST(req) {
       );
     }
 
-    // Check vendor exists
-    const vendorExists = await prisma.vendors.findUnique({
-      where: { id: vendorId },
-    });
-
-    if (!vendorExists) {
-      return NextResponse.json({ error: "Vendor not found" }, { status: 404 });
+    // Check vendor exists and the signed-in user can manage it
+    try {
+      await assertBusinessAccess(vendorId);
+    } catch (error) {
+      return NextResponse.json({ error: error.message }, { status: error.status || 403 });
     }
 
     const locationExists = await prisma.location.findFirst({

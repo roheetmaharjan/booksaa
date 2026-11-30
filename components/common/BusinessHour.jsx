@@ -36,15 +36,21 @@ function buildHours(initialHours = []) {
   });
 }
 
-export default function BusinessHours({ vendorId, locationId, initialHours = [], onSaved }) {
+export default function BusinessHours({ vendorId, locationId, locationName, initialHours = [], onSaved }) {
   const [hours, setHours] = useState(
     buildHours(initialHours)
   );
+  const [savedHours, setSavedHours] = useState(() => buildHours(initialHours));
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    setHours(buildHours(initialHours));
+    const next = buildHours(initialHours);
+    setHours(next);
+    setSavedHours(next);
   }, [initialHours, locationId]);
+
+  const dirty = JSON.stringify(hours) !== JSON.stringify(savedHours);
+  const invalidDays = hours.filter((hour) => hour.open && hour.closeTime <= hour.openTime).map((hour) => hour.day);
 
   const updateDay = (index, key, value) => {
     setHours((prev) => {
@@ -63,6 +69,10 @@ export default function BusinessHours({ vendorId, locationId, initialHours = [],
   const handleSave = async () => {
     if (!vendorId || !locationId) {
       toast.error("Select a location before saving hours.");
+      return;
+    }
+    if (invalidDays.length) {
+      toast.error(`Closing time must be after opening time (${invalidDays.join(", ")}).`);
       return;
     }
 
@@ -84,6 +94,7 @@ export default function BusinessHours({ vendorId, locationId, initialHours = [],
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to save hours.");
+      setSavedHours(hours);
       toast.success("Business hours saved.");
       if (onSaved) onSaved(data);
     } catch (error) {
@@ -98,7 +109,7 @@ export default function BusinessHours({ vendorId, locationId, initialHours = [],
       <Card>
         <CardHeader>
           <CardTitle>Business Hours</CardTitle>
-          <CardDescription>Set your business hours</CardDescription>
+          <CardDescription>{locationName ? `Opening hours for ${locationName}. Each location has its own hours.` : "Set your business hours"}</CardDescription>
         </CardHeader>
         <CardContent>
           {hours.map((dayConfig, i) => (
@@ -153,6 +164,9 @@ export default function BusinessHours({ vendorId, locationId, initialHours = [],
                   <div>Closed</div>
                 )}
               </div>
+              {invalidDays.includes(dayConfig.day) && (
+                <p className="-mt-2 pb-3 text-right text-sm text-red-500">Closing time must be after opening time.</p>
+              )}
             </div>
           ))}
         </CardContent>
@@ -160,10 +174,15 @@ export default function BusinessHours({ vendorId, locationId, initialHours = [],
           <Button
             className="w-fit"
             onClick={handleSave}
-            disabled={saving}
+            disabled={saving || !dirty || invalidDays.length > 0}
           >
             {saving ? "Saving..." : "Save Hours"}
           </Button>
+          {dirty && (
+            <Button type="button" variant="outline" className="ml-2 w-fit" onClick={() => setHours(savedHours)} disabled={saving}>
+              Discard
+            </Button>
+          )}
         </CardFooter>
       </Card>
     </div>

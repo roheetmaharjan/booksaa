@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getCurrentSession } from "@/lib/auth";
+import { getSettingsVendorFromRequest } from "@/lib/settings-access";
 import { getVendorSettings, isSupportedTimeZone, updateVendorSettings } from "@/lib/business-settings";
 import { prisma } from "@/lib/prisma";
 
@@ -113,49 +113,9 @@ function validateSettings(input) {
   return { settings };
 }
 
-async function getVendorFromSession(request) {
-  const session = await getCurrentSession();
-  if (!session) {
-    const error = new Error("Unauthorized");
-    error.status = 401;
-    throw error;
-  }
-
-  const slug = new URL(request.url).searchParams.get("slug");
-  if (session.role === "VENDOR") {
-    const vendor = await prisma.vendors.findUnique({
-      where: { userId: session.id },
-      select: { id: true, slug: true },
-    });
-    if (!vendor) {
-      const error = new Error("Business not found for this account.");
-      error.status = 404;
-      throw error;
-    }
-    if (slug && vendor.slug !== slug) {
-      const error = new Error("You do not have access to this business.");
-      error.status = 403;
-      throw error;
-    }
-    return vendor;
-  }
-
-  if (session.role === "ADMIN" && slug) {
-    const vendor = await prisma.vendors.findFirst({
-      where: { slug },
-      select: { id: true, slug: true },
-    });
-    if (vendor) return vendor;
-  }
-
-  const error = new Error("You do not have permission to access business settings.");
-  error.status = 403;
-  throw error;
-}
-
 export async function GET(request) {
   try {
-    const vendor = await getVendorFromSession(request);
+    const vendor = await getSettingsVendorFromRequest(request);
     const [settings, serviceCount, paymentCount] = await Promise.all([
       getVendorSettings(vendor.id),
       prisma.service.count({ where: { vendorId: vendor.id } }),
@@ -174,7 +134,7 @@ export async function GET(request) {
 
 export async function PUT(request) {
   try {
-    const vendor = await getVendorFromSession(request);
+    const vendor = await getSettingsVendorFromRequest(request);
     const validation = validateSettings(await request.json());
     if (validation.error) return badRequest(validation.error);
 

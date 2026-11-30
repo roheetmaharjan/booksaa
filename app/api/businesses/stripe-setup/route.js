@@ -35,7 +35,19 @@ export async function POST(req) {
     const session = await getCurrentSession();
     const vendor = await getCurrentVendorOrThrow(session);
 
-    const { stripePublishableKey, stripeSecretKey } = await req.json();
+    const body = await req.json();
+    const stripePublishableKey = body.stripePublishableKey;
+    let stripeSecretKey = body.stripeSecretKey;
+
+    // The settings UI never receives the stored secret, so when only the publishable
+    // key is changed it omits the secret; reuse the one already saved.
+    if (!stripeSecretKey?.trim()) {
+      const existing = await prisma.vendors.findUnique({
+        where: { id: vendor.id },
+        select: { stripeSecretKey: true },
+      });
+      stripeSecretKey = existing?.stripeSecretKey || "";
+    }
 
     if (!stripePublishableKey?.trim() || !stripeSecretKey?.trim()) {
       return NextResponse.json(

@@ -41,7 +41,8 @@ export default function Settings() {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    if (!publishableKey.trim() || !secretKey.trim()) {
+    const keepSavedSecret = isConnected && (!secretKey.trim() || secretKey === "••••••••••••••••••••••••••••••••");
+    if (!publishableKey.trim() || (!secretKey.trim() && !keepSavedSecret)) {
       toast.error("Both Publishable Key and Secret Key are required.");
       return;
     }
@@ -53,7 +54,7 @@ export default function Settings() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           stripePublishableKey: publishableKey,
-          stripeSecretKey: secretKey === "••••••••••••••••••••••••••••••••" ? undefined : secretKey,
+          stripeSecretKey: keepSavedSecret ? undefined : secretKey.trim(),
         }),
       });
 
@@ -121,7 +122,7 @@ export default function Settings() {
               <Input
                 id="publishableKey"
                 value={publishableKey}
-                onChange={(e) => setPublishableKey(e.target.value)}
+                onChange={(e) => setPublishableKey(e.target.value.trim())}
                 placeholder="pk_test_..."
                 className="border-slate-200 bg-white"
               />
@@ -140,7 +141,7 @@ export default function Settings() {
                       setSecretKey("");
                     }
                   }}
-                  placeholder="sk_test_..."
+                  placeholder={isConnected ? "Leave blank to keep your saved secret key" : "sk_test_..."}
                   className="border-slate-200 bg-white pr-10"
                 />
                 <button

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentSession } from "@/lib/auth";
+import { getActiveVendorSubscription, getSubscriptionLimits } from "@/lib/subscriptions";
 
 export async function GET(req, { params }) {
   const { id } = await params;
@@ -38,7 +39,7 @@ export async function PATCH(req, { params }) {
     const body = await req.json();
     const existing = await prisma.location.findUnique({
       where: { id },
-      include: { vendor: { select: { id: true, userId: true, locations: true } } },
+      include: { vendor: { select: { id: true, userId: true, locations: true, plan: true } } },
     });
 
     if (!existing) {
@@ -60,6 +61,27 @@ export async function PATCH(req, { params }) {
         { error: "Choose another default location before deactivating this one." },
         { status: 400 }
       );
+    }
+
+    const nextIsActive = body.isActive !== undefined ? !!body.isActive : existing.isActive !== false;
+    if (body.isDefault && !nextIsActive) {
+      return NextResponse.json(
+        { error: "An inactive location can't be the default location." },
+        { status: 400 }
+      );
+    }
+
+    // Reactivating a location must respect the subscription's location limit, same as creating one.
+    if (existing.isActive === false && nextIsActive) {
+      const subscription = await getActiveVendorSubscription(existing.vendorId);
+      const { locationLimit } = getSubscriptionLimits(subscription, existing.vendor?.plan);
+      const activeCount = (existing.vendor?.locations || []).filter((item) => item.isActive !== false).length;
+      if (activeCount >= locationLimit) {
+        return NextResponse.json(
+          { error: `Location limit reached. Your subscription allows ${locationLimit} active location${locationLimit !== 1 ? "s" : ""}. Deactivate another location or add a location add-on from Billing & Usage.` },
+          { status: 403 }
+        );
+      }
     }
 
     const shouldBeDefault = !!body.isDefault;

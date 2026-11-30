@@ -173,11 +173,20 @@ export async function PUT(req, { params }) {
         throw new Error("Forbidden");
       }
 
+      const nextSlug = slugifyText(name);
+      if (!nextSlug) {
+        throw new Error("InvalidName");
+      }
+      if (nextSlug !== existingVendor.slug) {
+        const slugOwner = await tx.vendors.findFirst({ where: { slug: nextSlug, id: { not: id } }, select: { id: true } });
+        if (slugOwner) throw new Error("SlugTaken");
+      }
+
       const updated = await tx.vendors.update({
         where: { id },
         data: {
           name,
-          slug: slugifyText(name),
+          slug: nextSlug,
           description,
           phone,
           cancellation_policy,
@@ -220,11 +229,17 @@ export async function PUT(req, { params }) {
       });
     }
 
-    return NextResponse.json({ message: "Vendor updated successfully" }, { status: 200 });
+    return NextResponse.json({ message: "Vendor updated successfully", slug: updatedVendor.slug }, { status: 200 });
   } catch (error) {
     console.error("Error updating vendor:", error);
     if (error.message === "Forbidden") {
       return NextResponse.json({ error: "You do not have access to update this business." }, { status: 403 });
+    }
+    if (error.message === "SlugTaken") {
+      return NextResponse.json({ error: "Another business already uses this name. Choose a different business name." }, { status: 409 });
+    }
+    if (error.message === "InvalidName") {
+      return NextResponse.json({ error: "Business name must contain letters or numbers." }, { status: 400 });
     }
     if (error.message === "Vendor not found") {
       return NextResponse.json({ error: "Business not found" }, { status: 404 });
