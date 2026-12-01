@@ -33,7 +33,7 @@ function SummaryRow({ label, value, children, strong = false }) {
   );
 }
 
-export function AppointmentDetail({ appt, currencyCode = "USD", onClose, onConfirm, onArrive, onCheckout, onQrPaid }) {
+export function AppointmentDetail({ appt, currencyCode = "USD", cashPaymentsEnabled = false, onClose, onConfirm, onArrive, onCheckout, onQrPaid }) {
   const [discount, setDiscount] = useState("0");
   const [tip, setTip] = useState("0");
   const [amountPaid, setAmountPaid] = useState("0");
@@ -167,11 +167,13 @@ export function AppointmentDetail({ appt, currencyCode = "USD", onClose, onConfi
               <div className="p-5 mt-auto">
                 {qrError && <p className="mb-2 text-sm text-destructive">{qrError}</p>}
                 {appt.stage !== "completed" ? (
-                  <div className="grid grid-cols-2 gap-2">
-                    <Button variant="outline" disabled={amountPaidValue <= 0} onClick={() => pay("CASH")}>
-                      <Banknote className="size-4" />
-                      Pay by cash
-                    </Button>
+                  <div className={`grid gap-2 ${cashPaymentsEnabled ? "grid-cols-2" : "grid-cols-1"}`}>
+                    {cashPaymentsEnabled && (
+                      <Button variant="outline" disabled={amountPaidValue <= 0} onClick={() => pay("CASH")}>
+                        <Banknote className="size-4" />
+                        Pay by cash
+                      </Button>
+                    )}
                     <Button disabled={amountPaidValue <= 0} onClick={startQrPayment}>
                       <ScanQrCode className="size-4" />
                       Pay by card

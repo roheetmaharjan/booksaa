@@ -265,7 +265,7 @@ export default function BusinessSettingsForm({ slug, onNavigateTab }) {
         </CardHeader>
         <CardContent className="space-y-4">
           <SettingSwitch id="cashPaymentsEnabled" label="Cash payments" description="Accept cash payments for appointments." checked={settings.cashPaymentsEnabled} onCheckedChange={(value) => update("cashPaymentsEnabled", value)} />
-          <SettingSwitch id="onlinePaymentsEnabled" label="Online payments" description="Allow card payments when Stripe is connected." checked={settings.onlinePaymentsEnabled} onCheckedChange={(value) => update("onlinePaymentsEnabled", value)} />
+          <SettingSwitch id="onlinePaymentsEnabled" label="Card payments" description="Allow card payments when Stripe is connected." checked={settings.onlinePaymentsEnabled} onCheckedChange={(value) => update("onlinePaymentsEnabled", value)} />
           {/* <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed p-4">
             <div className="space-y-1">
               <p className="font-medium">Deposits &amp; prepayment</p>

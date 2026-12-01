@@ -89,6 +89,7 @@ export default function CheckoutPage() {
   const [selectedId, setSelectedId] = useState(bookingId);
   const [list, setList] = useState([]);
   const [currencyCode, setCurrencyCode] = useState("USD");
+  const [cashPaymentsEnabled, setCashPaymentsEnabled] = useState(null);
   const [draggedAppointment, setDraggedAppointment] = useState(null);
 
   const url = useMemo(() => {
@@ -116,7 +117,10 @@ export default function CheckoutPage() {
       .then(async (response) => {
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "Unable to load business currency.");
-        if (active) setCurrencyCode(result.settings.currencyCode);
+        if (active) {
+          setCurrencyCode(result.settings.currencyCode);
+          setCashPaymentsEnabled(result.settings.cashPaymentsEnabled === true);
+        }
       })
       .catch((settingsError) => {
         if (active) toast.error(settingsError.message || "Unable to load business currency.");
@@ -236,7 +240,7 @@ export default function CheckoutPage() {
       <Drawer open={Boolean(selected)} onOpenChange={(open) => !open && setSelectedId(null)} direction="right" dismissible={false}>
         <DrawerContent className="inset-y-0 right-0 left-auto mt-0 h-full rounded-l-xl w-full max-w-5xl border-y-0 border-r-0 border-l border-border bg-card p-0 shadow-pop">
           <DrawerTitle className="sr-only">Appointment details for {selected?.client}</DrawerTitle>
-          {selected && <AppointmentDetail key={selected.id} appt={selected} currencyCode={currencyCode} onClose={() => setSelectedId(null)} onConfirm={() => move(selected, "confirmed", `${selected.client} confirmed`)} onArrive={() => move(selected, "arrived", `${selected.client} marked as arrived`)} onCheckout={(total, method) => complete(selected.id, total, method, 0, selected.bookingIds)} onQrPaid={handleQrPaymentSuccess} />}
+          {selected && <AppointmentDetail key={selected.id} appt={selected} currencyCode={currencyCode} cashPaymentsEnabled={cashPaymentsEnabled} onClose={() => setSelectedId(null)} onConfirm={() => move(selected, "confirmed", `${selected.client} confirmed`)} onArrive={() => move(selected, "arrived", `${selected.client} marked as arrived`)} onCheckout={(total, method) => complete(selected.id, total, method, 0, selected.bookingIds)} onQrPaid={handleQrPaymentSuccess} />}
         </DrawerContent>
       </Drawer>
       {/* <Toaster /> */}
