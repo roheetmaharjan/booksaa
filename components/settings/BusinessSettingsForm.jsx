@@ -266,14 +266,13 @@ export default function BusinessSettingsForm({ slug, onNavigateTab }) {
         <CardContent className="space-y-4">
           <SettingSwitch id="cashPaymentsEnabled" label="Cash payments" description="Accept cash payments for appointments." checked={settings.cashPaymentsEnabled} onCheckedChange={(value) => update("cashPaymentsEnabled", value)} />
           <SettingSwitch id="onlinePaymentsEnabled" label="Online payments" description="Allow card payments when Stripe is connected." checked={settings.onlinePaymentsEnabled} onCheckedChange={(value) => update("onlinePaymentsEnabled", value)} />
-          <SettingSwitch id="payAtBusinessEnabled" label="Pay at business" description="Allow customers to pay in person at your location." checked={settings.payAtBusinessEnabled} onCheckedChange={(value) => update("payAtBusinessEnabled", value)} />
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed p-4">
+          {/* <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed p-4">
             <div className="space-y-1">
               <p className="font-medium">Deposits &amp; prepayment</p>
               <p className="text-sm text-muted-foreground">Turn deposits on or off, set defaults for new services, and choose what each service charges upfront.</p>
             </div>
             <Button type="button" variant="outline" onClick={() => onNavigateTab?.("deposits")}>Manage deposits</Button>
-          </div>
+          </div> */}
           <div className="space-y-2">
             <Label htmlFor="paymentInstructions">Payment instructions</Label>
             <Textarea id="paymentInstructions" maxLength={2000} value={settings.paymentInstructions || ""} onChange={(event) => update("paymentInstructions", event.target.value)} placeholder="Instructions shown to customers" />

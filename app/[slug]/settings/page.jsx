@@ -32,6 +32,7 @@ import { slugifyText } from "@/lib/utils";
 
 const SETTINGS_TABS = [
   { value: "business-profile", label: "Business Profile" },
+  { value: "profile", label: "My Profile" },
   { value: "business-preferences", label: "Business Preferences" },
   { value: "businesshours", label: "Business Hours" },
   { value: "locations", label: "Business Locations" },
@@ -39,7 +40,6 @@ const SETTINGS_TABS = [
   { value: "deposits", label: "Deposits" },
   { value: "notifications", label: "Notifications" },
   { value: "team", label: "Team & Access" },
-  { value: "profile", label: "My Profile" },
   { value: "security", label: "Security & Account" },
   { value: "photos", label: "Photos" },
   { value: "billing", label: "Billing & Usage" },
@@ -544,12 +544,6 @@ export default function SettingsPage() {
                   </div>
                 </form>
               </TabsContent>
-              <TabsContent value="business-preferences" className="mt-0 min-w-0">
-                <BusinessSettingsForm slug={params.slug} onNavigateTab={handleTabChange} />
-              </TabsContent>
-              <TabsContent value="deposits" className="mt-0 min-w-0">
-                <Deposits slug={params.slug} onNavigateTab={handleTabChange} />
-              </TabsContent>
               <TabsContent value="profile" className="mt-0 min-w-0">
                 <div className="space-y-6">
                   <Card>
@@ -605,6 +599,13 @@ export default function SettingsPage() {
                   </form>
                 </div>
               </TabsContent>
+              <TabsContent value="business-preferences" className="mt-0 min-w-0">
+                <BusinessSettingsForm slug={params.slug} onNavigateTab={handleTabChange} />
+              </TabsContent>
+              <TabsContent value="deposits" className="mt-0 min-w-0">
+                <Deposits slug={params.slug} onNavigateTab={handleTabChange} />
+              </TabsContent>
+              
               <TabsContent value="team" className="mt-0 min-w-0">
                 <Card>
                   <CardHeader>

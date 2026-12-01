@@ -10,9 +10,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PriceField } from "@/components/common/PriceField";
 import { useFormState } from "@/hooks/useFormState";
 import { useState, useEffect } from "react";
@@ -49,10 +47,6 @@ export default function EditService({
     price: "",
     duration: "",
     locationId: "",
-    prepaymentType: "pay_later",
-    depositType: "percentage",
-    depositValue: "",
-    allowPayAtBusiness: true,
   });
 
   useEffect(() => {
@@ -65,14 +59,6 @@ export default function EditService({
         price: service.price || "",
         duration: service.duration || "",
         locationId: service.locationId || "",
-        prepaymentType: service.prepaymentType === "full"
-          ? "full"
-          : service.depositType
-            ? "deposit"
-            : service.prepaymentType || "pay_later",
-        depositType: service.depositType === "percent" ? "percentage" : service.depositType || (service.prepaymentType === "deposit" ? "percentage" : null),
-        depositValue: service.depositType ? service.depositValue ?? "" : "",
-        allowPayAtBusiness: service.allowPayAtBusiness ?? true,
       });
     }
   }, [service, setServiceForm]);
@@ -198,69 +184,9 @@ export default function EditService({
             </div>
           </div>
           <div className="mt-3 grid gap-3 rounded-md border bg-slate-50 p-3">
-            <div>
-              <Label>Payment rule</Label>
-              <Select
-                value={serviceForm.prepaymentType}
-                onValueChange={(value) => setServiceForm((prev) => ({
-                  ...prev,
-                  prepaymentType: value,
-                  depositType: value === "deposit" ? prev.depositType || "percentage" : null,
-                  depositValue: value === "deposit" ? prev.depositValue : "",
-                }))}
-              >
-                <SelectTrigger className="mt-1 bg-white">
-                  <SelectValue placeholder="Select payment rule" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="pay_later">Pay later</SelectItem>
-                  <SelectItem value="full">Full prepayment</SelectItem>
-                  <SelectItem value="deposit">Deposit</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            {serviceForm.prepaymentType === "deposit" && (
-              <div className="grid gap-2 sm:grid-cols-[160px_1fr]">
-                <div>
-                  <Label>Deposit type</Label>
-                  <Select
-                    value={serviceForm.depositType}
-                    onValueChange={(value) => setServiceForm((prev) => ({ ...prev, depositType: value }))}
-                  >
-                    <SelectTrigger className="mt-1 bg-white">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="percentage">Percentage</SelectItem>
-                      <SelectItem value="fixed">Fixed amount</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div>
-                  <Label htmlFor="depositValue">Deposit value</Label>
-                  <Input
-                    id="depositValue"
-                    name="depositValue"
-                    type="number"
-                    min="0.01"
-                    max={serviceForm.depositType === "fixed" ? serviceForm.price : "100"}
-                    step="0.01"
-                    value={serviceForm.depositValue}
-                    onChange={handleServiceChange}
-                    placeholder={serviceForm.depositType === "fixed" ? "25.00" : "25"}
-                    className="mt-1 bg-white"
-                  />
-                </div>
-              </div>
-            )}
-            <div className="flex items-center justify-between gap-4">
-              <Label htmlFor="allowPayAtBusiness">Allow pay at business for this service</Label>
-              <Switch
-                id="allowPayAtBusiness"
-                checked={serviceForm.allowPayAtBusiness}
-                onCheckedChange={(value) => setServiceForm((current) => ({ ...current, allowPayAtBusiness: value }))}
-              />
-            </div>
+            <p className="text-sm text-muted-foreground">
+              Payment settings for this service are managed in Settings &gt; Deposits.
+            </p>
           </div>
           <DialogFooter className="mt-4">
             <Button variant="secondary">Cancel</Button>
