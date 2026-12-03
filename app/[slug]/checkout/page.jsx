@@ -219,12 +219,12 @@ export default function CheckoutPage() {
           </button>
         )}
       </div>
-      <main className="flex gap-4 overflow-x-auto board-scroll h-[calc(100vh-150px)] px-5 py-5">
+      <main className="flex gap-4 overflow-x-auto board-scroll h-[calc(100vh-150px)]">
         {STAGES.map((stage) => {
           const items = filtered.filter((item) => item.stage === stage.id);
           return (
             <section key={stage.id} onDragOver={(event) => event.preventDefault()} onDrop={(event) => handleDrop(event, stage.id)} className={`w-[280px] shrink-0 rounded-lg transition-colors ${draggedAppointment && draggedAppointment.stage !== stage.id ? "bg-primary/5" : ""}`}>
-              <h2 className="text-lg font-semibold tracking-tight">
+              <h2 className="text-sm uppercase font-semibold tracking-tight bg-gray-100 py-1">
                 {stage.label} <span className="text-base font-normal italic text-muted-foreground">({items.length})</span>
               </h2>
               <div className="mt-3 space-y-2">

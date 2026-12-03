@@ -655,7 +655,7 @@ export default function SettingsPage() {
                 <Locations form={form} selectedLocationId={selectedLocationId} refreshBusiness={refreshBusiness} />
               </TabsContent>
               <TabsContent value="payments" className="mt-0 min-w-0">
-                <Payment />
+                <Payment slug={params.slug} />
               </TabsContent>
               <TabsContent value="billing" className="mt-0 min-w-0">
                 <BillingUsage />

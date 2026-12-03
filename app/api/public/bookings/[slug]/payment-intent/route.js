@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
 import { prisma } from "@/lib/prisma";
@@ -5,6 +6,7 @@ import { getVerifiedEmail } from "@/lib/guest-booking-otp";
 import { getEffectivePaymentRequirement, getGuestBookingSelection, getRequiredDeposit, hashVerificationToken } from "@/lib/public-booking";
 import { DEFAULT_VENDOR_SETTINGS, getZonedDayBounds, isBookingWithinWindow } from "@/lib/business-settings";
 import { roundCurrencyAmount, toMinorCurrencyUnits } from "@/lib/booking-deposit";
+import { buildEsewaPaymentFields, ESEWA_SANDBOX_PAYMENT_URL } from "@/lib/esewa";
 
 export async function POST(request, { params }) {
   try {
@@ -19,13 +21,17 @@ export async function POST(request, { params }) {
       where: { slug },
       select: {
         id: true,
+        userId: true,
         name: true,
         stripeSecretKey: true,
         stripePublishableKey: true,
+        esewaProductCode: true,
+        esewaSecretKey: true,
         settings: {
           select: {
             onlineBookingEnabled: true,
             onlinePaymentsEnabled: true,
+            countryCode: true,
             depositsEnabled: true,
             currencyCode: true,
             timeZone: true,
@@ -66,7 +72,28 @@ export async function POST(request, { params }) {
     if (!Number.isFinite(deposit) || deposit <= 0) {
       return NextResponse.json({ success: false, message: "This service does not require a deposit." }, { status: 400 });
     }
-    if (!vendor.stripeSecretKey || !vendor.stripePublishableKey) {
+    const paymentProvider = body.paymentProvider || (settings.countryCode === "NP" ? "esewa" : "stripe");
+    if (!["stripe", "esewa"].includes(paymentProvider)) {
+      return NextResponse.json({ success: false, message: "Select a supported payment provider." }, { status: 400 });
+    }
+    if (
+      (settings.countryCode === "NP" && paymentProvider !== "esewa")
+      || (settings.countryCode !== "NP" && paymentProvider === "esewa")
+      || (paymentProvider === "stripe" && !["AU", "US"].includes(settings.countryCode))
+    ) {
+      return NextResponse.json({ success: false, message: "The selected payment provider is not available in this country." }, { status: 403 });
+    }
+    if (paymentProvider === "esewa") {
+      if (settings.countryCode !== "NP") {
+        return NextResponse.json({ success: false, message: "eSewa is available only for businesses in Nepal." }, { status: 403 });
+      }
+      if (settings.currencyCode !== "NPR") {
+        return NextResponse.json({ success: false, message: "Set the business currency to NPR before accepting eSewa payments." }, { status: 400 });
+      }
+      if (!vendor.esewaProductCode || !vendor.esewaSecretKey) {
+        return NextResponse.json({ success: false, message: "eSewa sandbox is not configured for this business." }, { status: 503 });
+      }
+    } else if (!vendor.stripeSecretKey || !vendor.stripePublishableKey) {
       return NextResponse.json({ success: false, message: "Card payments are not configured for this business. Please contact the business." }, { status: 503 });
     }
 
@@ -109,6 +136,15 @@ export async function POST(request, { params }) {
     if (!dayBounds) {
       return NextResponse.json({ success: false, message: "Unable to determine the selected business day." }, { status: 400 });
     }
+    await prisma.bookings.updateMany({
+      where: {
+        locationId: selection.locationId,
+        status: "PENDING_PAYMENT",
+        esewaTransactionUuid: { not: null },
+        paymentLinkExpiresAt: { lte: new Date() },
+      },
+      data: { status: "PAYMENT_EXPIRED", paymentStatus: "FAILED" },
+    });
     const existingBookings = await prisma.bookings.findMany({
       where: {
         locationId: selection.locationId,
@@ -126,6 +162,134 @@ export async function POST(request, { params }) {
     });
     if (conflicts) {
       return NextResponse.json({ success: false, message: "The selected time has just been booked. Choose another appointment time." }, { status: 409 });
+    }
+
+    if (paymentProvider === "esewa") {
+      const fullName = typeof body.fullName === "string" ? body.fullName.trim() : "";
+      const phone = typeof body.phone === "string" && body.phone.trim() ? body.phone.trim() : null;
+      if (!fullName || fullName.length > 120) {
+        return NextResponse.json({ success: false, message: "Enter your full name." }, { status: 400 });
+      }
+      if (settings.currencyCode !== "NPR") {
+        return NextResponse.json({ success: false, message: "eSewa payments require NPR currency." }, { status: 400 });
+      }
+
+      const transactionUuid = randomUUID();
+      const transactionAmount = roundCurrencyAmount(deposit, "NPR");
+      const pendingUntil = new Date(Date.now() + 15 * 60 * 1000);
+      const startTime = selection.startTime;
+      const endTime = `${String(Math.floor(endMinutes / 60)).padStart(2, "0")}:${String(endMinutes % 60).padStart(2, "0")}`;
+
+      try {
+        await prisma.$transaction(async (transaction) => {
+          await transaction.bookings.updateMany({
+            where: {
+              locationId: selection.locationId,
+              status: "PENDING_PAYMENT",
+              esewaTransactionUuid: { not: null },
+              paymentLinkExpiresAt: { lte: new Date() },
+            },
+            data: { status: "PAYMENT_EXPIRED", paymentStatus: "FAILED" },
+          });
+          const currentBookings = await transaction.bookings.findMany({
+            where: {
+              locationId: selection.locationId,
+              professionalId: selection.professionalId,
+              scheduledAt: { gte: dayBounds.start, lt: dayBounds.end },
+              status: { notIn: ["CANCELED", "PAYMENT_EXPIRED"] },
+            },
+            select: { scheduledAt: true, scheduledEnd: true },
+          });
+          const hasConflict = currentBookings.some((booking) => {
+            const existingStart = new Date(booking.scheduledAt);
+            const existingEnd = booking.scheduledEnd
+              ? new Date(booking.scheduledEnd)
+              : new Date(existingStart.getTime() + Number(service.duration) * 60 * 1000);
+            return selection.scheduledAt < existingEnd && scheduledEnd > existingStart;
+          });
+          if (hasConflict) {
+            const error = new Error("The selected time has just been booked. Choose another appointment time.");
+            error.status = 409;
+            throw error;
+          }
+
+          let customer = await transaction.customer.findFirst({
+            where: { vendorId: vendor.id, email: verifiedEmail },
+          });
+          if (customer) {
+            customer = await transaction.customer.update({
+              where: { id: customer.id },
+              data: { fullName, phone: phone || customer.phone },
+            });
+          } else {
+            const customerCount = await transaction.customer.count({ where: { vendorId: vendor.id } });
+            customer = await transaction.customer.create({
+              data: {
+                vendorId: vendor.id,
+                customerCode: `CUST-${String(customerCount + 1).padStart(5, "0")}`,
+                fullName,
+                email: verifiedEmail,
+                phone,
+              },
+            });
+          }
+
+          await transaction.bookings.create({
+            data: {
+              date: selection.scheduledAt,
+              scheduledAt: selection.scheduledAt,
+              scheduledEnd,
+              startTime,
+              endTime,
+              userId: vendor.userId,
+              serviceId: service.id,
+              locationId: selection.locationId,
+              professionalId: selection.professionalId,
+              customerId: customer.id,
+              customerName: fullName,
+              customerEmail: verifiedEmail,
+              customerPhone: phone,
+              status: "PENDING_PAYMENT",
+              paymentRequirement,
+              paymentAmount,
+              depositAmount: transactionAmount,
+              paymentStatus: "UNPAID",
+              paidAmount: 0,
+              remainingBalance: Math.max(0, paymentAmount - transactionAmount),
+              paymentGroupId: randomUUID(),
+              paymentLinkExpiresAt: pendingUntil,
+              esewaTransactionUuid: transactionUuid,
+            },
+          });
+        }, { isolationLevel: "Serializable" });
+      } catch (error) {
+        if (error.code === "P2034") {
+          return NextResponse.json({ success: false, message: "The selected time has just been booked. Choose another appointment time." }, { status: 409 });
+        }
+        throw error;
+      }
+
+      const successUrl = new URL(`/book/${encodeURIComponent(slug)}/checkout/5`, request.url);
+      successUrl.searchParams.set("locationId", selection.locationId);
+      successUrl.searchParams.set("esewa", "success");
+      const failureUrl = new URL(successUrl);
+      failureUrl.searchParams.set("esewa", "failure");
+      failureUrl.searchParams.set("transaction_uuid", transactionUuid);
+      const fields = buildEsewaPaymentFields({
+        amount: transactionAmount,
+        transactionUuid,
+        productCode: vendor.esewaProductCode,
+        successUrl: successUrl.toString(),
+        failureUrl: failureUrl.toString(),
+        secretKey: vendor.esewaSecretKey,
+      });
+
+      return NextResponse.json({
+        success: true,
+        paymentProvider: "esewa",
+        formUrl: ESEWA_SANDBOX_PAYMENT_URL,
+        fields,
+      });
     }
 
     const stripe = new Stripe(vendor.stripeSecretKey, { apiVersion: "2023-10-16" });

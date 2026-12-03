@@ -79,18 +79,50 @@ function CardPaymentForm({ amount, currencyCode, paymentRequirement, onConfirm, 
 
 export default function PaymentSelect({
   service,
+  countryCode,
   currencyCode = "USD",
   paymentInstructions,
   customerEmail,
   paymentSetup,
+  esewaConfigured,
   loading,
   error,
+  onEsewaPayment,
   onConfirmBooking,
   onBeforePayment,
   onPaymentSuccess,
   onBack,
 }) {
   const requiresDeposit = service?.prepaymentType === "full" || service?.prepaymentType === "deposit";
+  const [esewaLoading, setEsewaLoading] = useState(false);
+  const [esewaError, setEsewaError] = useState("");
+
+  const startEsewaPayment = async () => {
+    setEsewaLoading(true);
+    setEsewaError("");
+    try {
+      const { formUrl, fields } = await onEsewaPayment();
+      if (!formUrl || !fields || typeof fields !== "object") {
+        throw new Error("Unable to start the eSewa payment.");
+      }
+
+      const form = document.createElement("form");
+      form.method = "POST";
+      form.action = formUrl;
+      for (const [name, value] of Object.entries(fields)) {
+        const input = document.createElement("input");
+        input.type = "hidden";
+        input.name = name;
+        input.value = String(value);
+        form.appendChild(input);
+      }
+      document.body.appendChild(form);
+      form.submit();
+    } catch (paymentError) {
+      setEsewaError(paymentError.message || "Unable to start the eSewa payment.");
+      setEsewaLoading(false);
+    }
+  };
 
   return (
     <div className="mx-auto w-full max-w-xl space-y-5">
@@ -100,7 +132,21 @@ export default function PaymentSelect({
       </div>
 
       {requiresDeposit ? (
-        paymentSetup?.clientSecret && paymentSetup?.publishableKey ? (
+        countryCode === "NP" ? (
+          esewaConfigured ? (
+            <>
+              {(esewaError || error) && <p role="alert" className="text-sm text-red-600">{esewaError || error}</p>}
+              <Button type="button" className="w-full" disabled={loading || esewaLoading} onClick={startEsewaPayment}>
+                {esewaLoading ? "Connecting to eSewa..." : "Pay with eSewa"}
+              </Button>
+              <p className="text-sm text-slate-500">You will be redirected to the eSewa sandbox to complete payment.</p>
+            </>
+          ) : (
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
+              eSewa sandbox is not configured for this business. Please contact the business.
+            </div>
+          )
+        ) : paymentSetup?.clientSecret && paymentSetup?.publishableKey ? (
           <Elements
             key={paymentSetup.clientSecret}
             stripe={getStripePromise(paymentSetup.publishableKey)}

@@ -1,13 +1,11 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentSession } from "@/lib/auth";
-import { getCurrentVendorOrThrow } from "@/lib/customer-crm";
+import { getSettingsVendorFromRequest } from "@/lib/settings-access";
 import { verifyStripeKeys } from "@/lib/stripe-client";
 
 export async function GET(req) {
   try {
-    const session = await getCurrentSession();
-    const vendor = await getCurrentVendorOrThrow(session);
+    const vendor = await getSettingsVendorFromRequest(req);
 
     const vendorDetails = await prisma.vendors.findUnique({
       where: { id: vendor.id },
@@ -32,8 +30,7 @@ export async function GET(req) {
 
 export async function POST(req) {
   try {
-    const session = await getCurrentSession();
-    const vendor = await getCurrentVendorOrThrow(session);
+    const vendor = await getSettingsVendorFromRequest(req);
 
     const body = await req.json();
     const stripePublishableKey = body.stripePublishableKey;

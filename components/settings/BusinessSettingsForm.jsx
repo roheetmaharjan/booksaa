@@ -10,8 +10,9 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { AlertTriangle, Info, Loader2 } from "lucide-react";
 import { applyCountrySuggestions } from "@/lib/regional-preferences";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 const fallbackTimeZones = [
   "Asia/Kathmandu",
@@ -240,11 +241,39 @@ export default function BusinessSettingsForm({ slug, onNavigateTab }) {
           <SettingSwitch id="manualBookingApproval" label="Require manual approval" description="New online bookings wait for a team member to confirm them." checked={settings.manualBookingApproval} onCheckedChange={(value) => update("manualBookingApproval", value)} />
           <div className="grid gap-5 md:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="minAdvanceNoticeMinutes">Minimum advance notice (minutes)</Label>
+              <div className="flex items-center gap-1">
+                <Label htmlFor="minAdvanceNoticeMinutes">Minimum advance notice (minutes)</Label>
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button type="button" aria-label="About minimum advance notice" className="inline-flex size-5 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                        <Info className="size-4" aria-hidden="true" />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="top" className="max-w-xs text-center">
+                      How far ahead customers must book. For example, 60 minutes means the appointment must start at least 1 hour from now. Set to 0 to allow the next available time.
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              </div>
               <Input id="minAdvanceNoticeMinutes" type="number" min="0" max="525600" value={settings.minAdvanceNoticeMinutes} onChange={(event) => update("minAdvanceNoticeMinutes", event.target.value === "" ? "" : Number(event.target.value))} />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="maxAdvanceBookingDays">Maximum advance booking (days)</Label>
+              <div className="flex items-center gap-1">
+                <Label htmlFor="maxAdvanceBookingDays">Maximum advance booking (days)</Label>
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button type="button" aria-label="About maximum advance booking" className="inline-flex size-5 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                        <Info className="size-4" aria-hidden="true" />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="top" className="max-w-xs text-center">
+                      How many days ahead customers can book. For example, 30 days lets them book dates up to 30 days from today.
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              </div>
               <Input id="maxAdvanceBookingDays" type="number" min="1" max="730" value={settings.maxAdvanceBookingDays} onChange={(event) => update("maxAdvanceBookingDays", event.target.value === "" ? "" : Number(event.target.value))} />
             </div>
             <div className="space-y-2">
@@ -265,7 +294,7 @@ export default function BusinessSettingsForm({ slug, onNavigateTab }) {
         </CardHeader>
         <CardContent className="space-y-4">
           <SettingSwitch id="cashPaymentsEnabled" label="Cash payments" description="Accept cash payments for appointments." checked={settings.cashPaymentsEnabled} onCheckedChange={(value) => update("cashPaymentsEnabled", value)} />
-          <SettingSwitch id="onlinePaymentsEnabled" label="Card payments" description="Allow card payments when Stripe is connected." checked={settings.onlinePaymentsEnabled} onCheckedChange={(value) => update("onlinePaymentsEnabled", value)} />
+          <SettingSwitch id="onlinePaymentsEnabled" label={settings.countryCode === "NP" ? "eSewa payments" : "Card payments"} description={settings.countryCode === "NP" ? "Allow eSewa payments for online bookings." : "Allow card payments when Stripe is connected."} checked={settings.onlinePaymentsEnabled} onCheckedChange={(value) => update("onlinePaymentsEnabled", value)} />
           {/* <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed p-4">
             <div className="space-y-1">
               <p className="font-medium">Deposits &amp; prepayment</p>

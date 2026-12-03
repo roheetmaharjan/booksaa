@@ -33,6 +33,8 @@ export async function GET(request, { params }) {
         photos: true,
         description: true,
         phone: true,
+        esewaProductCode: true,
+        esewaSecretKey: true,
         settings: {
           select: {
             businessEmail: true,
@@ -47,6 +49,7 @@ export async function GET(request, { params }) {
             depositsEnabled: true,
             payAtBusinessEnabled: true,
             cashPaymentsEnabled: true,
+            countryCode: true,
           },
         },
 
@@ -150,7 +153,9 @@ export async function GET(request, { params }) {
           dateFormat: settings.dateFormat,
           timeFormat: settings.timeFormat,
           onlineBookingEnabled: settings.onlineBookingEnabled && (settings.onlinePaymentsEnabled || settings.cashPaymentsEnabled || settings.payAtBusinessEnabled),
+          countryCode: settings.countryCode,
           onlinePaymentsEnabled: settings.onlinePaymentsEnabled,
+          esewaConfigured: Boolean(business.esewaProductCode && business.esewaSecretKey),
           depositsEnabled: settings.depositsEnabled,
           payAtBusinessEnabled: settings.payAtBusinessEnabled,
           cashPaymentsEnabled: settings.cashPaymentsEnabled,

@@ -73,6 +73,16 @@ export async function GET(request, { params }) {
       return NextResponse.json({ success: false, message: "Online booking is currently unavailable for this business." }, { status: 403 });
     }
 
+    await prisma.bookings.updateMany({
+      where: {
+        locationId,
+        status: "PENDING_PAYMENT",
+        esewaTransactionUuid: { not: null },
+        paymentLinkExpiresAt: { lte: new Date() },
+      },
+      data: { status: "PAYMENT_EXPIRED", paymentStatus: "FAILED" },
+    });
+
     // -----------------------------------
     // 2. Get location
     // -----------------------------------

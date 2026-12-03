@@ -8,6 +8,7 @@ import { sendGuestBookingConfirmationEmail } from "@/lib/emails/guestBooking";
 import { getGuestBookingSelection, getRequiredDeposit, getEffectivePaymentRequirement, hashVerificationToken } from "@/lib/public-booking";
 import { DEFAULT_VENDOR_SETTINGS, getZonedDayBounds, isBookingWithinWindow } from "@/lib/business-settings";
 import { roundCurrencyAmount, toMinorCurrencyUnits } from "@/lib/booking-deposit";
+import { ESEWA_SANDBOX_STATUS_URL, verifyEsewaResponse } from "@/lib/esewa";
 
 function getMinutes(value) {
   const [hours, minutes] = value.split(":").map(Number);
@@ -24,6 +25,217 @@ function apiError(message, status) {
   return error;
 }
 
+function getEsewaResponsePayload(encodedResponse) {
+  try {
+    const response = JSON.parse(Buffer.from(encodedResponse.replaceAll(" ", "+"), "base64").toString("utf8"));
+    if (!response || typeof response !== "object" || typeof response.transaction_uuid !== "string") {
+      throw new Error("Missing transaction UUID.");
+    }
+    return response;
+  } catch {
+    throw apiError("Invalid eSewa payment response.", 400);
+  }
+}
+
+function amountInMinorUnits(value) {
+  const amount = Number(String(value).replaceAll(",", ""));
+  if (!Number.isFinite(amount)) throw apiError("Invalid eSewa payment amount.", 400);
+  return toMinorCurrencyUnits(amount, "NPR");
+}
+
+async function confirmEsewaPayment(slug, encodedResponse, requestedTransactionUuid) {
+  const unverifiedResponse = encodedResponse ? getEsewaResponsePayload(encodedResponse) : null;
+  const transactionUuid = unverifiedResponse?.transaction_uuid || requestedTransactionUuid;
+  if (!transactionUuid || typeof transactionUuid !== "string") {
+    throw apiError("Missing eSewa transaction UUID.", 400);
+  }
+  const booking = await prisma.bookings.findUnique({
+    where: { esewaTransactionUuid: transactionUuid },
+    include: { service: true, professional: true, location: true },
+  });
+  if (!booking) {
+    throw apiError("The eSewa payment booking was not found.", 404);
+  }
+
+  const vendor = await prisma.vendors.findFirst({
+    where: { id: booking.service.vendorId, slug },
+    select: {
+      id: true,
+      name: true,
+      esewaProductCode: true,
+      esewaSecretKey: true,
+      settings: {
+        select: {
+          countryCode: true,
+          currencyCode: true,
+          manualBookingApproval: true,
+          notifyBookingConfirmation: true,
+        },
+      },
+    },
+  });
+  if (!vendor || !vendor.esewaProductCode || !vendor.esewaSecretKey) {
+    throw apiError("eSewa sandbox is not configured for this business.", 503);
+  }
+  const settings = { ...DEFAULT_VENDOR_SETTINGS, ...vendor.settings };
+  if (settings.countryCode !== "NP" || settings.currencyCode !== "NPR") {
+    throw apiError("eSewa payments require a Nepal-based business using NPR.", 400);
+  }
+
+  const expectedAmount = amountInMinorUnits(booking.depositAmount);
+  let response = null;
+  if (encodedResponse) {
+    try {
+      response = verifyEsewaResponse(encodedResponse, vendor.esewaSecretKey);
+    } catch (error) {
+      throw apiError(error.message || "The eSewa payment response could not be verified.", 400);
+    }
+    if (
+      response.status !== "COMPLETE"
+      || response.transaction_uuid !== booking.esewaTransactionUuid
+      || response.product_code !== vendor.esewaProductCode
+      || amountInMinorUnits(response.total_amount) !== expectedAmount
+    ) {
+      throw apiError("The eSewa payment could not be verified.", 400);
+    }
+  }
+
+  const statusUrl = new URL(ESEWA_SANDBOX_STATUS_URL);
+  statusUrl.searchParams.set("product_code", vendor.esewaProductCode);
+  statusUrl.searchParams.set("total_amount", Number(booking.depositAmount).toFixed(2));
+  statusUrl.searchParams.set("transaction_uuid", transactionUuid);
+  let statusResponse;
+  try {
+    statusResponse = await fetch(statusUrl, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch {
+    throw apiError("Unable to reach eSewa to verify the payment status.", 502);
+  }
+  let transactionStatus;
+  try {
+    transactionStatus = await statusResponse.json();
+  } catch {
+    throw apiError("eSewa returned an invalid transaction status.", 502);
+  }
+  if (!statusResponse.ok || !transactionStatus || typeof transactionStatus !== "object" || Array.isArray(transactionStatus)) {
+    throw apiError("Unable to verify the eSewa transaction status.", 502);
+  }
+  const statusAmount = Number(String(transactionStatus.total_amount ?? "").replaceAll(",", ""));
+  if (!Number.isFinite(statusAmount)) {
+    throw apiError("eSewa returned an invalid transaction amount.", 502);
+  }
+  if (
+    transactionStatus.status !== "COMPLETE"
+    || transactionStatus.product_code !== vendor.esewaProductCode
+    || transactionStatus.transaction_uuid !== booking.esewaTransactionUuid
+    || toMinorCurrencyUnits(statusAmount, "NPR") !== expectedAmount
+  ) {
+    throw apiError("eSewa has not confirmed this payment. If funds were deducted, contact the business before trying again.", 409);
+  }
+
+  const paidAmount = roundCurrencyAmount(Number(booking.depositAmount), "NPR");
+  const { confirmedBooking, newlyPaid, bookingConflict } = await prisma.$transaction(async (transaction) => {
+    const currentBooking = await transaction.bookings.findUnique({
+      where: { id: booking.id },
+      include: { service: true, professional: true, location: true },
+    });
+    if (!currentBooking) throw apiError("The eSewa payment booking was not found.", 404);
+    if (currentBooking.esewaReferenceId || currentBooking.paymentStatus === "PAID" || currentBooking.paymentStatus === "PARTIALLY_PAID") {
+      return { confirmedBooking: currentBooking, newlyPaid: false, bookingConflict: false };
+    }
+    if (!["PENDING_PAYMENT", "PAYMENT_EXPIRED"].includes(currentBooking.status)) {
+      throw apiError("This booking is no longer available. If your eSewa payment was deducted, contact the business immediately.", 409);
+    }
+
+    const dayBounds = getZonedDayBounds(
+      new Intl.DateTimeFormat("en-CA", { timeZone: settings.timeZone }).format(currentBooking.scheduledAt),
+      settings.timeZone,
+    );
+    if (!dayBounds) {
+      throw apiError("Unable to verify the appointment time. If your eSewa payment was deducted, contact the business.", 409);
+    }
+    const overlappingBookings = await transaction.bookings.findMany({
+      where: {
+        id: { not: currentBooking.id },
+        locationId: currentBooking.locationId,
+        professionalId: currentBooking.professionalId,
+        scheduledAt: { gte: dayBounds.start, lt: dayBounds.end },
+        status: { notIn: ["CANCELED", "PAYMENT_EXPIRED"] },
+      },
+      select: { scheduledAt: true, scheduledEnd: true },
+    });
+    const duration = Number(currentBooking.service.duration);
+    const scheduledEnd = currentBooking.scheduledEnd
+      ? new Date(currentBooking.scheduledEnd)
+      : new Date(currentBooking.scheduledAt.getTime() + duration * 60 * 1000);
+    const hasConflict = overlappingBookings.some((otherBooking) => {
+      const otherStart = new Date(otherBooking.scheduledAt);
+      const otherEnd = otherBooking.scheduledEnd
+        ? new Date(otherBooking.scheduledEnd)
+        : new Date(otherStart.getTime() + duration * 60 * 1000);
+      return currentBooking.scheduledAt < otherEnd && scheduledEnd > otherStart;
+    });
+    if (hasConflict) {
+      await transaction.bookings.update({
+        where: { id: currentBooking.id },
+        data: { status: "PAYMENT_EXPIRED", paymentStatus: "FAILED" },
+      });
+      return { confirmedBooking: currentBooking, newlyPaid: false, bookingConflict: true };
+    }
+
+    const updatedBooking = await transaction.bookings.update({
+      where: { id: currentBooking.id },
+      data: {
+        status: settings.manualBookingApproval ? "PENDING" : "CONFIRMED",
+        paymentStatus: paidAmount >= currentBooking.paymentAmount ? "PAID" : "PARTIALLY_PAID",
+        paidAmount,
+        remainingBalance: Math.max(0, currentBooking.paymentAmount - paidAmount),
+        paymentLinkExpiresAt: null,
+        esewaReferenceId: transactionStatus.ref_id || response?.transaction_code || null,
+      },
+      include: { service: true, professional: true, location: true },
+    });
+    await transaction.payment.create({
+      data: {
+        bookingId: currentBooking.id,
+        amount: paidAmount,
+        method: "ESEWA",
+        type: paidAmount >= currentBooking.paymentAmount ? "BALANCE" : "DEPOSIT",
+        status: "PAID",
+      },
+    });
+      return { confirmedBooking: updatedBooking, newlyPaid: true, bookingConflict: false };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  if (bookingConflict) {
+      throw apiError("The eSewa payment was received, but this appointment is no longer available. Contact the business immediately to arrange a refund or another time.", 409);
+  }
+
+  let emailSent = false;
+  let emailError = null;
+  if (newlyPaid && settings.notifyBookingConfirmation && !settings.manualBookingApproval) {
+    try {
+      await sendGuestBookingConfirmationEmail({
+        email: confirmedBooking.customerEmail,
+        name: confirmedBooking.customerName || "Customer",
+        businessName: vendor.name,
+        serviceName: confirmedBooking.service.name,
+        professionalName: confirmedBooking.professional?.name,
+        locationName: confirmedBooking.location?.name || "Business location",
+        date: new Intl.DateTimeFormat("en-CA", { timeZone: settings.timeZone }).format(confirmedBooking.scheduledAt),
+        time: confirmedBooking.startTime,
+        paidAmount,
+      });
+      emailSent = true;
+    } catch (error) {
+      emailError = "Your booking is confirmed, but we could not send the confirmation email.";
+      console.error("eSewa booking confirmation email failed:", error);
+    }
+  }
+  return { booking: confirmedBooking, emailSent, emailError };
+}
+
 export async function POST(request, { params }) {
   let paymentIntentToRefund = null;
   let stripeClient = null;
@@ -31,6 +243,10 @@ export async function POST(request, { params }) {
   try {
     const { slug } = await params;
     const body = await request.json();
+    if (typeof body.esewaResponseData === "string" || typeof body.esewaTransactionUuid === "string") {
+      const result = await confirmEsewaPayment(slug, body.esewaResponseData, body.esewaTransactionUuid);
+      return NextResponse.json({ success: true, ...result });
+    }
     const email = getVerifiedEmail(body.verifiedEmailToken);
     if (!email) {
       return NextResponse.json({ success: false, message: "Verify your email before confirming the booking." }, { status: 401 });
@@ -222,6 +438,15 @@ export async function POST(request, { params }) {
     }
 
     const { booking, alreadyConfirmed } = await prisma.$transaction(async (transaction) => {
+      await transaction.bookings.updateMany({
+        where: {
+          locationId: selection.locationId,
+          status: "PENDING_PAYMENT",
+          esewaTransactionUuid: { not: null },
+          paymentLinkExpiresAt: { lte: new Date() },
+        },
+        data: { status: "PAYMENT_EXPIRED", paymentStatus: "FAILED" },
+      });
       const previousBooking = await transaction.bookings.findFirst({
         where: {
           serviceId: service.id,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Check, ChevronDown, MapPin } from "lucide-react";
 
@@ -59,6 +59,7 @@ export default function BookingServiceSelection() {
   const [confirmation, setConfirmation] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [flowError, setFlowError] = useState("");
+  const esewaReturnHandled = useRef(false);
 
   const clearVerification = () => {
     setChallengeToken("");
@@ -246,13 +247,17 @@ export default function BookingServiceSelection() {
 
       if (selectedService?.prepaymentType === "full" || selectedService?.prepaymentType === "deposit") {
         setPaymentSetup(null);
-        try {
-          const setup = await createPaymentSetup(result.verifiedEmailToken);
-          setPaymentSetup(setup);
-          goToStep(5, { verifiedEmailToken: result.verifiedEmailToken, paymentSetup: setup });
-        } catch (error) {
-          setFlowError(error.message || "Unable to prepare the deposit payment.");
+        if (business.countryCode === "NP") {
           goToStep(5, { verifiedEmailToken: result.verifiedEmailToken, paymentSetup: null });
+        } else {
+          try {
+            const setup = await createPaymentSetup(result.verifiedEmailToken);
+            setPaymentSetup(setup);
+            goToStep(5, { verifiedEmailToken: result.verifiedEmailToken, paymentSetup: setup });
+          } catch (error) {
+            setFlowError(error.message || "Unable to prepare the deposit payment.");
+            goToStep(5, { verifiedEmailToken: result.verifiedEmailToken, paymentSetup: null });
+          }
         }
       } else {
         goToStep(5, { verifiedEmailToken: result.verifiedEmailToken });
@@ -284,7 +289,22 @@ export default function BookingServiceSelection() {
     }));
   }, [appointment, challengeToken, confirmation, contact, locationId, mockCode, paymentSetup, selectedService?.id, slug, verificationMode, verifiedEmailToken]);
 
-  const confirmBooking = useCallback(async (paymentIntentId) => {
+  const startEsewaPayment = useCallback(async () => {
+    await saveFlowForPayment();
+    return requestJson(`/api/public/bookings/${slug}/payment-intent`, {
+      method: "POST",
+      body: JSON.stringify({
+        ...appointment,
+        serviceId: selectedService.id,
+        verifiedEmailToken,
+        fullName: contact.fullName,
+        phone: contact.phone,
+        paymentProvider: "esewa",
+      }),
+    });
+  }, [appointment, contact.fullName, contact.phone, saveFlowForPayment, selectedService, slug, verifiedEmailToken]);
+
+  const confirmBooking = useCallback(async (paymentIntentId, esewaResponseData, esewaTransactionUuid) => {
     setActionLoading(true);
     setFlowError("");
     try {
@@ -297,6 +317,8 @@ export default function BookingServiceSelection() {
           phone: contact.phone,
           verifiedEmailToken,
           ...(paymentIntentId ? { paymentIntentId } : {}),
+          ...(esewaResponseData ? { esewaResponseData } : {}),
+          ...(esewaTransactionUuid ? { esewaTransactionUuid } : {}),
         }),
       });
       setConfirmation(result);
@@ -306,6 +328,9 @@ export default function BookingServiceSelection() {
       nextUrl.searchParams.delete("payment_intent");
       nextUrl.searchParams.delete("payment_intent_client_secret");
       nextUrl.searchParams.delete("redirect_status");
+      nextUrl.searchParams.delete("esewa");
+      nextUrl.searchParams.delete("data");
+      nextUrl.searchParams.delete("transaction_uuid");
       window.history.replaceState({}, "", nextUrl);
     } catch (error) {
       setFlowError(error.message || "Unable to confirm the booking.");
@@ -313,6 +338,38 @@ export default function BookingServiceSelection() {
       setActionLoading(false);
     }
   }, [appointment, contact.fullName, contact.phone, goToStep, selectedService, slug, verifiedEmailToken]);
+
+  const esewaResult = searchParams.get("esewa");
+  const esewaResponseData = searchParams.get("data");
+  const esewaTransactionUuid = searchParams.get("transaction_uuid");
+
+  useEffect(() => {
+    if (routeStep !== 5 || loading || !esewaResult || esewaReturnHandled.current) return;
+    if (!appointment || !selectedService || !verifiedEmailToken) return;
+
+    esewaReturnHandled.current = true;
+    if (esewaResult === "success" && esewaResponseData) {
+      confirmBooking(null, esewaResponseData);
+      return;
+    }
+
+    if (esewaResult === "failure" && esewaTransactionUuid) {
+      setActionLoading(true);
+      requestJson(`/api/public/bookings/${slug}/esewa-failure`, {
+        method: "POST",
+        body: JSON.stringify({ transactionUuid: esewaTransactionUuid }),
+      })
+        .then((result) => {
+          if (result.paymentComplete) {
+            confirmBooking(null, null, esewaTransactionUuid);
+          } else {
+            setFlowError("The eSewa payment was not completed. You can try again.");
+          }
+        })
+        .catch((error) => setFlowError(error.message || "The eSewa payment was not completed."))
+        .finally(() => setActionLoading(false));
+    }
+  }, [appointment, confirmBooking, esewaResponseData, esewaResult, esewaTransactionUuid, loading, routeStep, selectedService, slug, verifiedEmailToken]);
 
   const chooseLocation = (nextLocationId) => {
     if (nextLocationId === locationId) return;
@@ -526,11 +583,14 @@ export default function BookingServiceSelection() {
         {currentStep === 5 && (
           <PaymentSelect
             service={selectedService}
+            countryCode={business.countryCode}
             currencyCode={business.currencyCode}
             customerEmail={contact.email}
             paymentSetup={paymentSetup}
+            esewaConfigured={business.esewaConfigured}
             loading={actionLoading}
             error={flowError}
+            onEsewaPayment={startEsewaPayment}
             onBack={() => {
               setFlowError("");
               goToStep(4);

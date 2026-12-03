@@ -310,13 +310,17 @@ export default function BookingServiceSelection() {
 
       if (selectedService?.prepaymentType === "full" || selectedService?.prepaymentType === "deposit") {
         setPaymentSetup(null);
-        try {
-          const setup = await createPaymentSetup(result.verifiedEmailToken);
-          setPaymentSetup(setup);
-          goToStep(5, { verifiedEmailToken: result.verifiedEmailToken, paymentSetup: setup });
-        } catch (error) {
-          setFlowError(error.message || "Unable to prepare the deposit payment.");
+        if (business.countryCode === "NP") {
           goToStep(5, { verifiedEmailToken: result.verifiedEmailToken, paymentSetup: null });
+        } else {
+          try {
+            const setup = await createPaymentSetup(result.verifiedEmailToken);
+            setPaymentSetup(setup);
+            goToStep(5, { verifiedEmailToken: result.verifiedEmailToken, paymentSetup: setup });
+          } catch (error) {
+            setFlowError(error.message || "Unable to prepare the deposit payment.");
+            goToStep(5, { verifiedEmailToken: result.verifiedEmailToken, paymentSetup: null });
+          }
         }
       } else {
         goToStep(5, { verifiedEmailToken: result.verifiedEmailToken });
@@ -348,7 +352,22 @@ export default function BookingServiceSelection() {
     }));
   }, [appointment, challengeToken, confirmation, contact, locationId, mockCode, paymentSetup, selectedService?.id, slug, verificationMode, verifiedEmailToken]);
 
-  const confirmBooking = useCallback(async (paymentIntentId) => {
+  const startEsewaPayment = useCallback(async () => {
+    await saveFlowForPayment();
+    return requestJson(`/api/public/bookings/${slug}/payment-intent`, {
+      method: "POST",
+      body: JSON.stringify({
+        ...appointment,
+        serviceId: selectedService.id,
+        verifiedEmailToken,
+        fullName: contact.fullName,
+        phone: contact.phone,
+        paymentProvider: "esewa",
+      }),
+    });
+  }, [appointment, contact.fullName, contact.phone, saveFlowForPayment, selectedService, slug, verifiedEmailToken]);
+
+  const confirmBooking = useCallback(async (paymentIntentId, esewaResponseData) => {
     setActionLoading(true);
     setFlowError("");
     try {
@@ -361,6 +380,7 @@ export default function BookingServiceSelection() {
           phone: contact.phone,
           verifiedEmailToken,
           ...(paymentIntentId ? { paymentIntentId } : {}),
+          ...(esewaResponseData ? { esewaResponseData } : {}),
         }),
       });
       setConfirmation(result);
@@ -370,6 +390,9 @@ export default function BookingServiceSelection() {
       nextUrl.searchParams.delete("payment_intent");
       nextUrl.searchParams.delete("payment_intent_client_secret");
       nextUrl.searchParams.delete("redirect_status");
+      nextUrl.searchParams.delete("esewa");
+      nextUrl.searchParams.delete("data");
+      nextUrl.searchParams.delete("transaction_uuid");
       window.history.replaceState({}, "", nextUrl);
     } catch (error) {
       setFlowError(error.message || "Unable to confirm the booking.");
@@ -686,12 +709,15 @@ export default function BookingServiceSelection() {
         {currentStep === 5 && (
           <PaymentSelect
             service={selectedService}
+            countryCode={business.countryCode}
             currencyCode={business.currencyCode}
             paymentInstructions={business.paymentInstructions}
             customerEmail={contact.email}
             paymentSetup={paymentSetup}
+            esewaConfigured={business.esewaConfigured}
             loading={actionLoading}
             error={flowError}
+            onEsewaPayment={startEsewaPayment}
             onBack={() => {
               setFlowError("");
               goToStep(4);

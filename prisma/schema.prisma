@@ -78,6 +78,8 @@ model Vendors {
   slug                  String?
   stripePublishableKey  String?
   stripeSecretKey       String?
+  esewaProductCode      String?
+  esewaSecretKey        String?
   businessHours         BusinessHour[]
   customers             Customer[]
   locations             Location[]                   @relation("VendorLocations")
@@ -187,6 +189,8 @@ model Bookings {
   paymentStatus         PaymentStatus @default(UNPAID)
   remainingBalance      Float         @default(0)
   stripePaymentIntentId String?
+  esewaTransactionUuid  String?       @unique
+  esewaReferenceId      String?
   customer              Customer?     @relation(fields: [customerId], references: [id])
   location              Location?     @relation(fields: [locationId], references: [id])
   professional          Professional? @relation(fields: [professionalId], references: [id])
