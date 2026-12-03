@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Check, ChevronDown, MapPin } from "lucide-react";
 
@@ -13,6 +13,9 @@ import EmailVerification from "@/components/public_booking/EmailVerification";
 import GuestDetails from "@/components/public_booking/GuestDetails";
 import PaymentSelect from "@/components/public_booking/PaymentSelect";
 import ServiceSelect from "@/components/public_booking/ServiceSelect";
+import { formatVendorCurrency } from "@/lib/vendor-currency";
+import PriceBreakdown from "@/components/public_booking/PriceBreakdown";
+import { RichTextContent } from "@/components/common/RichTextEditor";
 
 const flowStorageKey = "booksaa-guest-booking-flow";
 const bookingStateKey = "booksaa-booking-state";
@@ -27,6 +30,24 @@ async function requestJson(url, options) {
     throw new Error(result.message || "The request could not be completed.");
   }
   return result;
+}
+
+function getBookingPriceSummary(booking) {
+  if (!booking?.pricingCurrencyCode) return null;
+  return {
+    currencyCode: booking.pricingCurrencyCode,
+    amountPaid: Number(booking.paidAmount || 0),
+    remainingBalance: Number(booking.remainingBalance || 0),
+    services: [{
+      name: booking.service?.name,
+      serviceAmount: Number(booking.pricingServiceAmount || 0),
+      chargeAmount: Number(booking.pricingChargeAmount || 0),
+      taxAmount: Number(booking.pricingTaxAmount || 0),
+      totalAmount: Number(booking.pricingTotalAmount || booking.paymentAmount || 0),
+      chargeSnapshots: booking.chargeSnapshots || [],
+      taxSnapshots: booking.taxSnapshots || [],
+    }],
+  };
 }
 
 export default function BookingServiceSelection() {
@@ -58,6 +79,9 @@ export default function BookingServiceSelection() {
   const [confirmation, setConfirmation] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [flowError, setFlowError] = useState("");
+  const [pricingQuote, setPricingQuote] = useState(null);
+  const [pricingError, setPricingError] = useState("");
+  const esewaReturnHandled = useRef(false);
 
   const clearVerification = () => {
     setChallengeToken("");
@@ -149,6 +173,32 @@ export default function BookingServiceSelection() {
       cancelled = true;
     };
   }, [slug, locationId, routeStep]);
+
+  useEffect(() => {
+    if (!slug || !locationId || !selectedService?.id) {
+      setPricingQuote(null);
+      setPricingError("");
+      return undefined;
+    }
+
+    let active = true;
+    const channel = ["deposit", "full"].includes(selectedService.prepaymentType) ? "ONLINE" : "IN_PERSON";
+    const query = new URLSearchParams({ serviceId: selectedService.id, locationId, channel });
+    requestJson(`/api/public/bookings/${slug}/pricing?${query}`)
+      .then((result) => {
+        if (active) {
+          setPricingQuote(result);
+          setPricingError("");
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setPricingQuote(null);
+          setPricingError(error.message || "Unable to calculate this booking price.");
+        }
+      });
+    return () => { active = false; };
+  }, [locationId, selectedService?.id, selectedService?.prepaymentType, slug]);
 
   const persistBookingState = (overrides = {}) => {
     sessionStorage.setItem(bookingStateKey, JSON.stringify({
@@ -245,13 +295,17 @@ export default function BookingServiceSelection() {
 
       if (selectedService?.prepaymentType === "full" || selectedService?.prepaymentType === "deposit") {
         setPaymentSetup(null);
-        try {
-          const setup = await createPaymentSetup(result.verifiedEmailToken);
-          setPaymentSetup(setup);
-          goToStep(5, { verifiedEmailToken: result.verifiedEmailToken, paymentSetup: setup });
-        } catch (error) {
-          setFlowError(error.message || "Unable to prepare the deposit payment.");
+        if (business.countryCode === "NP") {
           goToStep(5, { verifiedEmailToken: result.verifiedEmailToken, paymentSetup: null });
+        } else {
+          try {
+            const setup = await createPaymentSetup(result.verifiedEmailToken);
+            setPaymentSetup(setup);
+            goToStep(5, { verifiedEmailToken: result.verifiedEmailToken, paymentSetup: setup });
+          } catch (error) {
+            setFlowError(error.message || "Unable to prepare the deposit payment.");
+            goToStep(5, { verifiedEmailToken: result.verifiedEmailToken, paymentSetup: null });
+          }
         }
       } else {
         goToStep(5, { verifiedEmailToken: result.verifiedEmailToken });
@@ -283,7 +337,22 @@ export default function BookingServiceSelection() {
     }));
   }, [appointment, challengeToken, confirmation, contact, locationId, mockCode, paymentSetup, selectedService?.id, slug, verificationMode, verifiedEmailToken]);
 
-  const confirmBooking = useCallback(async (paymentIntentId) => {
+  const startEsewaPayment = useCallback(async () => {
+    await saveFlowForPayment();
+    return requestJson(`/api/public/bookings/${slug}/payment-intent`, {
+      method: "POST",
+      body: JSON.stringify({
+        ...appointment,
+        serviceId: selectedService.id,
+        verifiedEmailToken,
+        fullName: contact.fullName,
+        phone: contact.phone,
+        paymentProvider: "esewa",
+      }),
+    });
+  }, [appointment, contact.fullName, contact.phone, saveFlowForPayment, selectedService, slug, verifiedEmailToken]);
+
+  const confirmBooking = useCallback(async (paymentIntentId, esewaResponseData, esewaTransactionUuid) => {
     setActionLoading(true);
     setFlowError("");
     try {
@@ -296,6 +365,8 @@ export default function BookingServiceSelection() {
           phone: contact.phone,
           verifiedEmailToken,
           ...(paymentIntentId ? { paymentIntentId } : {}),
+          ...(esewaResponseData ? { esewaResponseData } : {}),
+          ...(esewaTransactionUuid ? { esewaTransactionUuid } : {}),
         }),
       });
       setConfirmation(result);
@@ -305,6 +376,9 @@ export default function BookingServiceSelection() {
       nextUrl.searchParams.delete("payment_intent");
       nextUrl.searchParams.delete("payment_intent_client_secret");
       nextUrl.searchParams.delete("redirect_status");
+      nextUrl.searchParams.delete("esewa");
+      nextUrl.searchParams.delete("data");
+      nextUrl.searchParams.delete("transaction_uuid");
       window.history.replaceState({}, "", nextUrl);
     } catch (error) {
       setFlowError(error.message || "Unable to confirm the booking.");
@@ -312,6 +386,38 @@ export default function BookingServiceSelection() {
       setActionLoading(false);
     }
   }, [appointment, contact.fullName, contact.phone, goToStep, selectedService, slug, verifiedEmailToken]);
+
+  const esewaResult = searchParams.get("esewa");
+  const esewaResponseData = searchParams.get("data");
+  const esewaTransactionUuid = searchParams.get("transaction_uuid");
+
+  useEffect(() => {
+    if (routeStep !== 5 || loading || !esewaResult || esewaReturnHandled.current) return;
+    if (!appointment || !selectedService || !verifiedEmailToken) return;
+
+    esewaReturnHandled.current = true;
+    if (esewaResult === "success" && esewaResponseData) {
+      confirmBooking(null, esewaResponseData);
+      return;
+    }
+
+    if (esewaResult === "failure" && esewaTransactionUuid) {
+      setActionLoading(true);
+      requestJson(`/api/public/bookings/${slug}/esewa-failure`, {
+        method: "POST",
+        body: JSON.stringify({ transactionUuid: esewaTransactionUuid }),
+      })
+        .then((result) => {
+          if (result.paymentComplete) {
+            confirmBooking(null, null, esewaTransactionUuid);
+          } else {
+            setFlowError("The eSewa payment was not completed. You can try again.");
+          }
+        })
+        .catch((error) => setFlowError(error.message || "The eSewa payment was not completed."))
+        .finally(() => setActionLoading(false));
+    }
+  }, [appointment, confirmBooking, esewaResponseData, esewaResult, esewaTransactionUuid, loading, routeStep, selectedService, slug, verifiedEmailToken]);
 
   const chooseLocation = (nextLocationId) => {
     if (nextLocationId === locationId) return;
@@ -388,7 +494,7 @@ export default function BookingServiceSelection() {
 
             <section id="about-business" className="space-y-3">
               <h2 className="text-xl font-bold text-slate-900">About {business.name}</h2>
-              <p className="whitespace-pre-line text-sm leading-relaxed text-slate-600 sm:text-base">{business.description || `Book an appointment at ${business.name}. Choose a service and an available time to continue.`}</p>
+              <RichTextContent value={business.description} fallback={`Book an appointment at ${business.name}. Choose a service and an available time to continue.`} className="whitespace-pre-line text-sm leading-relaxed text-slate-600 sm:text-base [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5" />
             </section>
 
             <section id="available-services" className="space-y-4">
@@ -396,7 +502,7 @@ export default function BookingServiceSelection() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {services.map((service) => (
                   <article key={service.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <div className="flex items-start justify-between gap-3"><h3 className="font-semibold text-slate-900">{service.name}</h3><span className="shrink-0 font-bold text-slate-900">${service.price}</span></div>
+                    <div className="flex items-start justify-between gap-3"><h3 className="font-semibold text-slate-900">{service.name}</h3><span className="shrink-0 font-bold text-slate-900">{formatVendorCurrency(service.price, business.currencyCode)}</span></div>
                     <p className="mt-2 text-xs text-slate-500">{service.duration} min · {service.prepaymentType === "deposit" ? "Deposit required" : service.prepaymentType === "full" ? "Full payment required" : "Pay at business"}</p>
                     {service.description && <p className="mt-2 text-sm leading-relaxed text-slate-600">{service.description}</p>}
                   </article>
@@ -435,6 +541,7 @@ export default function BookingServiceSelection() {
               <ServiceSelect
                 services={services}
                 selectedService={selectedService}
+                currencyCode={business.currencyCode}
                 onSelectService={(service) => {
                   if (selectedService?.id !== service.id) {
                     setAppointment(null);
@@ -453,8 +560,11 @@ export default function BookingServiceSelection() {
         </div>
 
         <Dialog open={dateTimeOpen} onOpenChange={setDateTimeOpen}>
-          <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
-            <DialogHeader><DialogTitle>Choose your appointment time</DialogTitle></DialogHeader>
+          <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Select a Date &amp; Time</DialogTitle>
+              <p className="mt-1 text-sm text-slate-500">Choose an available appointment slot.</p>
+            </DialogHeader>
             <DateTimeSelect
               slug={slug}
               locationId={locationId}
@@ -524,10 +634,21 @@ export default function BookingServiceSelection() {
         {currentStep === 5 && (
           <PaymentSelect
             service={selectedService}
+            pricing={paymentSetup?.pricing ? {
+              ...paymentSetup.pricing,
+              paymentRequirement: paymentSetup.paymentRequirement,
+              depositAmount: paymentSetup.depositAmount,
+              remainingBalance: Math.max(0, Number(paymentSetup.pricing.totalAmount) - Number(paymentSetup.depositAmount)),
+            } : pricingQuote}
+            pricingError={pricingError}
+            countryCode={business.countryCode}
+            currencyCode={business.currencyCode}
             customerEmail={contact.email}
             paymentSetup={paymentSetup}
+            esewaConfigured={business.esewaConfigured}
             loading={actionLoading}
             error={flowError}
+            onEsewaPayment={startEsewaPayment}
             onBack={() => {
               setFlowError("");
               goToStep(4);
@@ -556,6 +677,9 @@ export default function BookingServiceSelection() {
               <div className="flex justify-between gap-4"><dt className="text-slate-500">Location</dt><dd className="text-right font-medium">{location?.name}</dd></div>
               <div className="flex justify-between gap-4"><dt className="text-slate-500">Booking reference</dt><dd className="text-right font-mono font-medium">{confirmation.booking?.id}</dd></div>
             </dl>
+            {getBookingPriceSummary(confirmation.booking) && (
+              <PriceBreakdown pricing={getBookingPriceSummary(confirmation.booking)} serviceName={selectedService?.name} />
+            )}
             {!confirmation.emailSent && <p role="alert" className="text-sm text-amber-800">Please contact the business if you need the confirmation email resent.</p>}
           </section>
         )}

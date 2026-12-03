@@ -2,8 +2,9 @@
 
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useState, useEffect, useCallback } from "react";
+import { useParams } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { calculateBookingTotals } from "@/lib/booking-deposit";
+import { calculateBookingTotals, getEffectivePaymentRequirement } from "@/lib/booking-deposit";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,6 +20,8 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { CustomerCreateFormContent } from "@/components/customers/CustomerCreateDialog";
 import { format, startOfDay, addMinutes, isAfter, isSameDay } from "date-fns";
 import { toast } from "sonner";
+import { formatVendorCurrency } from "@/lib/vendor-currency";
+import { getNextBookableDate, isBookableSlot } from "@/lib/booking-workspace";
 // ─── constants ──────────────────────────────────────────────────────────────
 
 const DEFAULT_DURATION = 30;
@@ -36,18 +39,6 @@ function toTimeString(date) {
 
 function combineDateAndTime(dateStr, timeStr) {
   return new Date(`${dateStr}T${timeStr}`);
-}
-
-function isBookableSlot(date) {
-  return isAfter(date, new Date());
-}
-
-function getNextBookableDate(base = new Date()) {
-  const next = new Date(base);
-  if (!isAfter(next, new Date())) next.setTime(addMinutes(new Date(), 5).getTime());
-  const rounded = Math.ceil(next.getMinutes() / 15) * 15;
-  next.setMinutes(rounded, 0, 0);
-  return next;
 }
 
 function getEmptyBooking(startDate, serviceDuration = DEFAULT_DURATION) {
@@ -68,15 +59,11 @@ function getEmptyBooking(startDate, serviceDuration = DEFAULT_DURATION) {
   };
 }
 
-function paymentLabel(service) {
+function paymentLabel(service, currencyCode) {
   if (!service || service.prepaymentType === "pay_later") return "Pay later";
   if (service.prepaymentType === "full") return "Full payment";
   const value = Number(service.depositValue || 0);
-  return service.depositType === "fixed" ? `$${value.toFixed(2)} deposit` : `${value}% deposit`;
-}
-
-function formatCurrency(value) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(value || 0));
+  return service.depositType === "fixed" ? `${formatVendorCurrency(value, currencyCode)} deposit` : `${value}% deposit`;
 }
 
 // ─── sub-components ───────────────────────────────────────────────────────────
@@ -112,7 +99,7 @@ function DatePickerField({ value, onChange, minDate }) {
 }
 
 // Service Card
-function ServiceCard({ service, selected, onSelect }) {
+function ServiceCard({ service, selected, onSelect, currencyCode }) {
   return (
     <button type="button" onClick={() => onSelect(service.id)} className={cn("group relative flex w-full items-start gap-2 p-3 text-left transition-all duration-150", selected ? "bg-gray-50" : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50")}>
       <span className="h-full w-1 shrink-0 absolute left-0 top-0" style={{ backgroundColor: service.color || "#2563eb" }} />
@@ -126,7 +113,7 @@ function ServiceCard({ service, selected, onSelect }) {
         )}
         <div>
           <p className={cn("truncate text-sm font-medium flex items-center gap-2", selected ? "" : "text-slate-700")}>{service.name}</p>
-          <p className="text-gray-600 font-normal text-xs">{paymentLabel(service)}</p>
+          <p className="text-gray-600 font-normal text-xs">{paymentLabel(service, currencyCode)}</p>
         </div>
         <span className={cn("mt-0.5 flex items-center gap-1.5 text-xs", selected ? "text-slate-600" : "text-slate-600")}>
           <Clock className="h-3 w-3" /> {service.duration} min
@@ -138,8 +125,16 @@ function ServiceCard({ service, selected, onSelect }) {
 
 // ─── main component ───────────────────────────────────────────────────────────
 
-export default function NewAppointment({ open, onOpenChange, onBookingSuccess, initialStart, initialProfessionalId, professionals = [], services = [], initialCustomer }) {
+export default function NewAppointment({ open, onOpenChange, onBookingSuccess, initialStart, initialProfessionalId, professionals = [], services = [], initialCustomer, initialPaymentSettings, addToBookingId }) {
+  const params = useParams();
   const [bookingForm, setBookingForm] = useState(() => getEmptyBooking());
+  const [currencyCode, setCurrencyCode] = useState("USD");
+  const [paymentSettings, setPaymentSettings] = useState({
+    onlinePaymentsEnabled: true,
+    cashPaymentsEnabled: true,
+    payAtBusinessEnabled: true,
+    depositsEnabled: true,
+  });
   const [depositReviewOpen, setDepositReviewOpen] = useState(false);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState(null);
   const [submittingBooking, setSubmittingBooking] = useState(false);
@@ -147,6 +142,8 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
   const [customers, setCustomers] = useState([]);
   const [customerOpen, setCustomerOpen] = useState(false);
   const [customerError, setCustomerError] = useState("");
+  const [availabilityError, setAvailabilityError] = useState("");
+  const [availableProfessionalIds, setAvailableProfessionalIds] = useState([]);
 
   // New customer is a second view of this same dialog, never a nested popup.
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
@@ -155,6 +152,34 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
   const [duplicateState, setDuplicateState] = useState(null);
   const [savingCustomer, setSavingCustomer] = useState(false);
   // const paymentOption = getPaymentOptionForMethod(method);
+
+  useEffect(() => {
+    let active = true;
+    if (!open) return undefined;
+    if (initialPaymentSettings) {
+      setCurrencyCode(initialPaymentSettings.currencyCode || "USD");
+      setPaymentSettings(initialPaymentSettings);
+      return undefined;
+    }
+
+    const slug = params?.slug;
+    const query = slug ? `?slug=${encodeURIComponent(slug)}` : "";
+    fetch(`/api/businesses/settings${query}`, { cache: "no-store" })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Unable to load business currency.");
+        if (active) {
+          setCurrencyCode(data.settings.currencyCode);
+          setPaymentSettings(data.settings);
+        }
+      })
+      .catch((error) => {
+        if (active) toast.error(error.message || "Unable to load business currency.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [initialPaymentSettings, open, params?.slug]);
 
   // initialize/reset the booking form whenever the dialog is opened for a new slot
   useEffect(() => {
@@ -172,23 +197,37 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
       customerPhone: initialCustomer?.phone || "",
       customerEmail: initialCustomer?.email || "",
 
-      professionalId: initialProfessionalId || professionals[0]?.id || "",
-      serviceIds: services[0] ? [services[0].id] : [],
+      professionalId: initialProfessionalId || (addToBookingId ? "" : professionals[0]?.id || ""),
+      serviceIds: !addToBookingId && services[0] ? [services[0].id] : [],
       date: toDateString(startDate),
       startTime: toTimeString(startDate),
       endTime: toTimeString(endDate),
     });
 
     setCustomerError("");
-  }, [open, initialStart, initialProfessionalId, initialCustomer, professionals, services]);
+    setAvailabilityError("");
+    setAvailableProfessionalIds([]);
+  }, [open, initialStart, initialProfessionalId, initialCustomer, professionals, services, addToBookingId]);
 
-  const selectedServices = services.filter((service) => (bookingForm.serviceIds || []).includes(service.id));
+  const servicesWithPaymentRules = services.map((service) => ({
+    ...service,
+    prepaymentType: getEffectivePaymentRequirement(service, paymentSettings),
+  }));
+  const selectedServices = servicesWithPaymentRules.filter((service) => (bookingForm.serviceIds || []).includes(service.id));
   const selectedService = selectedServices[0] || null;
 
-  const minStartTime = isSameDay(combineDateAndTime(bookingForm.date, "00:00"), new Date()) ? toTimeString(getNextBookableDate()) : undefined;
-  const bookingTotals = calculateBookingTotals(selectedServices, { taxRate: DEFAULT_TAX_RATE });
+  const minStartTime = !addToBookingId && isSameDay(combineDateAndTime(bookingForm.date, "00:00"), new Date()) ? toTimeString(getNextBookableDate()) : undefined;
+  const addServiceMinStartTime = addToBookingId && isSameDay(combineDateAndTime(bookingForm.date, "00:00"), new Date()) ? toTimeString(getNextBookableDate()) : undefined;
+  const bookingTotals = calculateBookingTotals(selectedServices, { taxRate: DEFAULT_TAX_RATE, currencyCode });
+  const proposedStart = bookingForm.date && bookingForm.startTime ? combineDateAndTime(bookingForm.date, bookingForm.startTime) : null;
+  const proposedStartLabel = proposedStart && !Number.isNaN(proposedStart.getTime())
+    ? format(proposedStart, "EEE, MMM d · h:mm a")
+    : "Select a date and time";
 
-  const requiresDeposit = selectedServices.some((service) => service.prepaymentType !== "pay_later");
+  const requiresUpfrontPayment = !addToBookingId && selectedServices.some((service) => service.prepaymentType !== "pay_later");
+  const requiredPaymentLabel = selectedServices.some((service) => service.prepaymentType === "full")
+    ? "Required upfront payment"
+    : "Required deposit";
 
   const loadCustomers = useCallback(async () => {
     try {
@@ -199,8 +238,8 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
   }, []);
 
   useEffect(() => {
-    loadCustomers();
-  }, [loadCustomers]);
+    if (open) loadCustomers();
+  }, [loadCustomers, open]);
 
   const resetCreate = useCallback(() => {
     setCustomerForm({ fullName: "", phone: "", email: "" });
@@ -271,7 +310,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
       const scheduledAt = combineDateAndTime(bookingForm.date, bookingForm.startTime);
       const scheduledEnd = combineDateAndTime(bookingForm.date, bookingForm.endTime);
 
-      if (!isAfter(scheduledAt, new Date())) {
+      if (!addToBookingId && !isBookableSlot(scheduledAt)) {
         toast.error("Appointments can only be booked for a future date and time.");
         return;
       }
@@ -291,6 +330,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ...bookingForm,
+            ...(addToBookingId ? { addToBookingId } : {}),
             serviceId: bookingForm.serviceIds?.[0] || "",
             serviceIds: bookingForm.serviceIds || [],
             paymentOption,
@@ -300,10 +340,16 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
         });
         const data = await res.json();
         if (!res.ok) {
+          if (addToBookingId && data.code === "PROFESSIONAL_UNAVAILABLE") {
+            setAvailabilityError(data.error || "This professional is unavailable at the selected time.");
+            setAvailableProfessionalIds((data.availableProfessionals || []).map((professional) => professional.id));
+            return;
+          }
           toast.error(data.error || "Unable to book appointment");
           return;
         }
-        toast.success("Appointment booked");
+        setAvailabilityError("");
+        toast.success(addToBookingId ? "Service added to appointment" : "Appointment booked");
         setDepositReviewOpen(false);
         // Give the parent the newly created booking(s) so pages that display
         // appointments can refresh and focus the new appointment immediately.
@@ -316,7 +362,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
         setSubmittingBooking(false);
       }
     },
-    [bookingForm, onBookingSuccess],
+    [addToBookingId, bookingForm, onBookingSuccess],
   );
 
   // gate the real submit handler behind compulsory customer validation
@@ -324,7 +370,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
     (e) => {
       e.preventDefault();
 
-      if (!bookingForm.customerId) {
+      if (!addToBookingId && !bookingForm.customerId) {
         setCustomerError("Please select a customer before confirming the booking.");
         return;
       }
@@ -337,7 +383,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
       setCustomerError("");
 
       // Pay-later services can be booked immediately.
-      if (!requiresDeposit) {
+      if (!requiresUpfrontPayment) {
         handleCreateBooking("pay_later");
         return;
       }
@@ -346,7 +392,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
       setSelectedPaymentMethod(null);
       setDepositReviewOpen(true);
     },
-    [bookingForm.customerId, bookingForm.serviceIds, requiresDeposit, handleCreateBooking],
+    [addToBookingId, bookingForm.customerId, bookingForm.serviceIds, requiresUpfrontPayment, handleCreateBooking],
   );
 
   // recalc end time when the selected services change
@@ -379,7 +425,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
             <div className="flex items-center gap-3">
               {newCustomerOpen && <Button type="button" variant="ghost" size="icon" className="-ml-2 size-8" onClick={() => setNewCustomerOpen(false)} aria-label="Back to appointment"><ArrowLeft className="size-4" /></Button>}
               <div>
-                <DialogTitle className="font-semibold text-slate-900">{newCustomerOpen ? "Add customer" : "New appointment"}</DialogTitle>
+                <DialogTitle className="font-semibold text-slate-900">{newCustomerOpen ? "Add customer" : addToBookingId ? "Add service" : "New appointment"}</DialogTitle>
                 {newCustomerOpen && <DialogDescription className="mt-1">Create a customer, then continue booking this appointment.</DialogDescription>}
               </div>
             </div>
@@ -401,12 +447,134 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
             </div>
           ) : (
           <form onSubmit={handleSubmitWithValidation}>
+            {addToBookingId ? (
+            <div className="max-h-[calc(90vh-140px)] space-y-4 overflow-y-auto px-6 py-5">
+              <p className="text-sm text-muted-foreground">
+                Select one or more services to add to {bookingForm.customerName || "this appointment"}.
+              </p>
+              <div className="rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm">
+                <p className="font-medium text-foreground">
+                  {professionals.find((professional) => professional.id === bookingForm.professionalId)?.name || "Choose a professional"}
+                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">Starts {proposedStartLabel}</p>
+              </div>
+
+              {services.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+                  No additional services are available for this appointment.
+                </div>
+              ) : (
+                <div className="max-h-[45vh] divide-y overflow-y-auto rounded-xl border border-border">
+                  {servicesWithPaymentRules.map((service) => {
+                    const selected = (bookingForm.serviceIds || []).includes(service.id);
+                    return (
+                      <button
+                        key={service.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          setBookingForm((previous) => ({
+                            ...previous,
+                            serviceIds: selected
+                              ? previous.serviceIds.filter((serviceId) => serviceId !== service.id)
+                              : [...previous.serviceIds, service.id],
+                          }));
+                          setAvailabilityError("");
+                          setAvailableProfessionalIds([]);
+                        }}
+                        className={`flex w-full items-center gap-3 p-3 text-left transition-colors ${selected ? "bg-primary/5" : "hover:bg-muted/40"}`}
+                      >
+                        <span className={`flex size-5 shrink-0 items-center justify-center rounded border ${selected ? "border-primary bg-primary text-primary-foreground" : "border-input"}`}>
+                          {selected && <Check className="size-3.5" />}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium text-foreground">{service.name}</span>
+                          <span className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                            <Clock className="size-3" /> {service.duration} min
+                          </span>
+                        </span>
+                        <span className="text-sm font-medium">{formatVendorCurrency(service.price, currencyCode)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {(availabilityError || !initialProfessionalId) && (
+                <div role={availabilityError ? "alert" : undefined} className="space-y-3 rounded-lg border border-border bg-muted/20 p-3">
+                  {availabilityError ? (
+                    <>
+                      <p className="text-sm font-medium text-destructive">{availabilityError}</p>
+                      <p className="text-xs text-muted-foreground">Choose an available professional or select a different date and start time.</p>
+                    </>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">Choose a professional for the additional service.</p>
+                  )}
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="sm:col-span-1">
+                      <Label htmlFor="add-service-professional" className="text-xs">Professional</Label>
+                      <Select
+                        value={bookingForm.professionalId}
+                        onValueChange={(professionalId) => setBookingForm((previous) => ({ ...previous, professionalId }))}
+                      >
+                        <SelectTrigger id="add-service-professional" className="mt-1 h-9 text-sm">
+                          <SelectValue placeholder="Choose professional" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {professionals.map((professional) => (
+                            <SelectItem key={professional.id} value={professional.id}>
+                              {professional.name}{availableProfessionalIds.includes(professional.id) ? " · Available" : ""}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    {availabilityError && (
+                      <>
+                        <div>
+                          <Label htmlFor="add-service-date" className="text-xs">Date</Label>
+                          <Input
+                            id="add-service-date"
+                            type="date"
+                            min={format(new Date(), "yyyy-MM-dd")}
+                            value={bookingForm.date}
+                            onChange={(event) => {
+                              setBookingForm((previous) => ({ ...previous, date: event.target.value }));
+                              setAvailableProfessionalIds([]);
+                            }}
+                            className="mt-1 h-9 text-sm"
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="add-service-time" className="text-xs">Start time</Label>
+                          <Input
+                            id="add-service-time"
+                            type="time"
+                            min={addServiceMinStartTime}
+                            value={bookingForm.startTime}
+                            onChange={(event) => {
+                              handleStartTimeChange(event.target.value);
+                              setAvailableProfessionalIds([]);
+                            }}
+                            className="mt-1 h-9 text-sm"
+                          />
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+            ) : (
             <div className="no-scrollbar overflow-y-auto px-3 pb-3">
               <section>
                 <div className="flex flex-row items-end gap-2.5">
                   <div className="flex-1">
                     <Label className="text-xs text-slate-600">Customer</Label>
 
+                    {addToBookingId ? (
+                      <Input value={bookingForm.customerName} readOnly disabled className="mt-1" />
+                    ) : (
                     <Popover open={customerOpen} onOpenChange={setCustomerOpen}>
                       <PopoverTrigger asChild>
                         <Button type="button" variant="outline" role="combobox" aria-expanded={customerOpen} className="w-full justify-between font-normal">
@@ -426,7 +594,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
                                 <CommandItem
                                   key={customer.id}
                                   value={customer.fullName}
-                                  keywords={[customer.phone, customer.email, customer.fullName]}
+                                  keywords={[customer.phone, customer.email, customer.fullName].filter((keyword) => typeof keyword === "string")}
                                   onSelect={() => {
                                     setBookingForm((prev) => ({
                                       ...prev,
@@ -453,11 +621,10 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
                         </Command>
                       </PopoverContent>
                     </Popover>
+                    )}
                     {customerError && <p className="mt-1 text-xs text-red-500">{customerError}</p>}
                   </div>
-                  <Button type="button" onClick={handleNewCustomerClick}>
-                    + New Customer
-                  </Button>
+                  {!addToBookingId && <Button type="button" onClick={handleNewCustomerClick}>+ New Customer</Button>}
                 </div>
               </section>
               <div className="grid grid-cols-2 items-stretch divide-slate-100 border-t gap-4 pt-4 mt-4 h-full">
@@ -517,10 +684,11 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
                     </div>
                   ) : (
                     <div className="flex flex-col rounded-md max-h-[400px] overflow-auto">
-                      {services.map((svc) => (
+                      {servicesWithPaymentRules.map((svc) => (
                         <ServiceCard
                           key={svc.id}
                           service={svc}
+                          currencyCode={currencyCode}
                           selected={(bookingForm.serviceIds || []).includes(svc.id)}
                           onSelect={(id) =>
                             setBookingForm((p) => ({
@@ -535,12 +703,13 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
                 </div>
               </div>
             </div>
+            )}
             <DialogFooter className="border-t border-slate-100 px-6 py-4 justify-between">
               <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} className="h-8 text-slate-600">
                 Cancel
               </Button>
-              <Button type="submit" disabled={submittingBooking}>
-                {submittingBooking ? "Booking…" : requiresDeposit ? "Continue to payment" : "Confirm booking"}
+              <Button type="submit" disabled={submittingBooking || (addToBookingId && bookingForm.serviceIds.length === 0)}>
+                {submittingBooking ? (addToBookingId ? "Adding…" : "Booking…") : addToBookingId ? "Add service" : requiresUpfrontPayment ? "Continue to payment" : "Confirm booking"}
               </Button>
             </DialogFooter>
           </form>
@@ -578,23 +747,23 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
               <div className="mt-4 text-sm pt-4 border-t">
                 <div className="flex items-center justify-between py-1">
                   <span className="text-slate-500">Subtotal</span>
-                  <span>{formatCurrency(bookingTotals.subtotal)}</span>
+                  <span>{formatVendorCurrency(bookingTotals.subtotal, currencyCode)}</span>
                 </div>
                 <div className="flex items-center justify-between py-1">
                   <span className="text-slate-500">Taxes</span>
-                  <span>{formatCurrency(bookingTotals.taxAmount)}</span>
+                  <span>{formatVendorCurrency(bookingTotals.taxAmount, currencyCode)}</span>
                 </div>
                 <div className="flex items-center justify-between py-1">
                   <span className="text-slate-500">Total</span>
-                  <span className="font-semibold text-slate-900">{formatCurrency(bookingTotals.total)}</span>
+                  <span className="font-semibold text-slate-900">{formatVendorCurrency(bookingTotals.total, currencyCode)}</span>
                 </div>
                 <div className="flex items-center justify-between py-1">
-                  <span className="text-slate-500">Required deposit</span>
-                  <span className="font-semibold text-slate-900">{formatCurrency(bookingTotals.requiredDeposit)}</span>
+                  <span className="text-slate-500">{requiredPaymentLabel}</span>
+                  <span className="font-semibold text-slate-900">{formatVendorCurrency(bookingTotals.requiredDeposit, currencyCode)}</span>
                 </div>
                 <div className="flex items-center justify-between py-1">
                   <span className="text-slate-500">Remaining balance</span>
-                  <span className="font-semibold text-slate-900">{formatCurrency(bookingTotals.remainingBalance)}</span>
+                  <span className="font-semibold text-slate-900">{formatVendorCurrency(bookingTotals.remainingBalance, currencyCode)}</span>
                 </div>
               </div>
             </div>
@@ -602,7 +771,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
             <div className="space-y-2">
               <div className="rounded-md border border-slate-200 p-4">
                 <p className="text-[11px] font-semibold uppercase text-slate-900">Payment method</p>
-                <p className="mt-1 text-xs text-slate-500">Select one payment method to collect the required deposit.</p>
+                <p className="mt-1 text-xs text-slate-500">Select one payment method to collect the required upfront amount.</p>
 
                 <div className="mt-3 space-y-2">
                   {PAYMENT_METHODS.map((option) => {

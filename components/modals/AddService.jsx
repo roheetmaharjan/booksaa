@@ -5,15 +5,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { validateForm } from "@/utils/formValidator";
 import { PriceField } from "@/components/common/PriceField";
 import { useFormState } from "@/hooks/useFormState";
 import { useEffect, useState } from "react";
+import ServicePricingOverrides from "@/components/modals/ServicePricingOverrides";
 
 const SERVICE_COLOR_OPTIONS = ["#2563eb", "#16a34a", "#dc2626", "#f59e0b", "#7c3aed", "#0891b2", "#db2777", "#4b5563"];
 
-export default function AddService({ open, setAddServiceOpen, vendorId, locations = [], locationId, onAdded }) {
+export default function AddService({ open, setAddServiceOpen, vendorId, locations = [], locationId, slug, onAdded }) {
   const [formErrors, setFormErrors] = useState({});
   const [services, setServices] = useState();
   const [loading, setLoading] = useState();
@@ -31,9 +31,9 @@ export default function AddService({ open, setAddServiceOpen, vendorId, location
     price: "",
     duration: "",
     locationId: locationId || "",
-    prepaymentType: "pay_later",
-    depositType: "percent",
-    depositValue: "",
+    pricingMode: "GLOBAL",
+    chargeIds: [],
+    taxIds: [],
   });
 
   useEffect(() => {
@@ -41,7 +41,7 @@ export default function AddService({ open, setAddServiceOpen, vendorId, location
       setServiceForm((prev) => ({ ...prev, locationId }));
     }
   }, [locationId, setServiceForm]);
-  console.log("locations is:", locations);
+
   const validationRules = {
     name: { required: true, message: "Service name is required" },
     price: { required: true, message: "Price is required" },
@@ -53,7 +53,11 @@ export default function AddService({ open, setAddServiceOpen, vendorId, location
     e.preventDefault();
     const errors = validateForm(serviceForm, validationRules);
     setFormErrors(errors);
-    console.log(errors);
+    if (Object.keys(errors).length) return;
+    if (serviceForm.pricingMode === "CUSTOM" && !serviceForm.chargeIds.length && !serviceForm.taxIds.length) {
+      setError("Choose at least one custom charge or tax, or select no additional charges.");
+      return;
+    }
     setLoading(true);
 
     try {
@@ -96,6 +100,7 @@ export default function AddService({ open, setAddServiceOpen, vendorId, location
               <Input id="name" name="name" onChange={handleServiceChange} value={serviceForm.name} />
               {formErrors && formErrors.name && <p className="text-sm text-red-500">{formErrors.name}</p>}
             </div>
+            {error && <p role="alert" className="mb-3 text-sm text-red-600">{error}</p>}
             <div className="mb-2">
               <Label htmlFor="description">Description</Label>
               <Textarea name="description" onChange={handleServiceChange} value={serviceForm.description} />
@@ -125,44 +130,19 @@ export default function AddService({ open, setAddServiceOpen, vendorId, location
                 {formErrors && formErrors.duration && <p className="text-sm text-red-500">{formErrors.duration}</p>}
               </div>
             </div>
+            <ServicePricingOverrides
+              slug={slug}
+              value={serviceForm}
+              onChange={(pricing) => setServiceForm((current) => ({ ...current, ...pricing }))}
+            />
             <div className="mt-3 grid gap-3 rounded-md border bg-slate-50 p-3">
-              <div>
-                <Label>Payment rule</Label>
-                <Select value={serviceForm.prepaymentType} onValueChange={(value) => setServiceForm((prev) => ({ ...prev, prepaymentType: value }))}>
-                  <SelectTrigger className="mt-1 bg-white">
-                    <SelectValue placeholder="Select payment rule" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="pay_later">Pay later</SelectItem>
-                    <SelectItem value="full">Full prepayment</SelectItem>
-                    <SelectItem value="deposit">Deposit</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              {serviceForm.prepaymentType === "deposit" && (
-                <div className="grid gap-2 sm:grid-cols-[160px_1fr]">
-                  <div>
-                    <Label>Deposit type</Label>
-                    <Select value={serviceForm.depositType} onValueChange={(value) => setServiceForm((prev) => ({ ...prev, depositType: value }))}>
-                      <SelectTrigger className="mt-1 bg-white">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="percent">Percent</SelectItem>
-                        <SelectItem value="fixed">Fixed amount</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div>
-                    <Label htmlFor="depositValue">Deposit value</Label>
-                    <Input id="depositValue" name="depositValue" type="number" min="0" step="0.01" value={serviceForm.depositValue} onChange={handleServiceChange} placeholder={serviceForm.depositType === "fixed" ? "25.00" : "25"} className="mt-1 bg-white" />
-                  </div>
-                </div>
-              )}
+              <p className="text-sm text-muted-foreground">
+                New services use the payment defaults configured in Settings &gt; Deposits.
+              </p>
             </div>
             <DialogFooter className="mt-4">
-              <Button variant="secondary">Cancel</Button>
-              <Button type="submit" onClick={handleAddService}>
+              <Button type="button" variant="secondary" onClick={() => setAddServiceOpen(false)}>Cancel</Button>
+              <Button type="submit" disabled={loading}>
                 Save
               </Button>
             </DialogFooter>

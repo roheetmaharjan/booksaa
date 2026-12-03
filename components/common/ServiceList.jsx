@@ -10,6 +10,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useFetch } from "@/hooks/useFetch";
 import { Card, CardContent, CardHeader } from "../ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { formatVendorCurrency } from "@/lib/vendor-currency";
 
 export default function ServiceList({ vendorId, locationId, canManage = false }) {
   const [openAddService, setAddServiceOpen] = useState(false);
@@ -96,6 +97,7 @@ export default function ServiceList({ vendorId, locationId, canManage = false })
                 vendorId={vendorId}
                 locations={locations}
                 locationId={locationId || vendor.selectedLocationId}
+                slug={vendor.slug}
                 onAdded={async () => {
                   const updatedVendor = await fetch(locationId ? `${process.env.NEXT_PUBLIC_API_URL}/api/businesses/${vendorId}?locationId=${locationId}` : `${process.env.NEXT_PUBLIC_API_URL}/api/businesses/${vendorId}`).then((r) => r.json());
                   setVendorDetail(updatedVendor);
@@ -139,7 +141,7 @@ export default function ServiceList({ vendorId, locationId, canManage = false })
 
                     <TableCell>{service.description || "-"}</TableCell>
 
-                    <TableCell>$ {service.price}</TableCell>
+                    <TableCell>{formatVendorCurrency(service.price, vendor.currencyCode)}</TableCell>
 
                     <TableCell>{service.duration} min</TableCell>
 
@@ -174,6 +176,7 @@ export default function ServiceList({ vendorId, locationId, canManage = false })
               vendorId={vendorId}
               locations={locations}
               locationId={locationId || vendor.selectedLocationId}
+              slug={vendor.slug}
               service={selectedService}
               onEdited={async () => {
                 const updatedVendor = await fetch(locationId ? `${process.env.NEXT_PUBLIC_API_URL}/api/businesses/${vendorId}?locationId=${locationId}` : `${process.env.NEXT_PUBLIC_API_URL}/api/businesses/${vendorId}`).then((r) => r.json());

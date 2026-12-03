@@ -8,21 +8,22 @@ datasource db {
 }
 
 model Users {
-  id        String     @id @default(uuid())
-  email     String     @unique
-  firstname String
-  lastname  String
-  password  String
-  username  String?    @unique
-  phone     String?
-  location  String?
-  image     String?
-  bio       String?
-  status    UserStatus
-  joinedAt  DateTime   @default(now())
-  roleId    String
+  id                  String               @id @default(uuid())
+  email               String               @unique
+  firstname           String
+  lastname            String
+  password            String
+  username            String?              @unique
+  phone               String?
+  location            String?
+  image               String?
+  bio                 String?
+  status              UserStatus
+  joinedAt            DateTime             @default(now())
+  roleId              String
   bookings            Bookings[]
-  role                Role                @relation(fields: [roleId], references: [id])
+  issuedRefunds       PaymentRefund[]
+  role                Role                 @relation(fields: [roleId], references: [id])
   vendors             Vendors?
   passwordResetTokens PasswordResetToken[]
 }
@@ -78,6 +79,8 @@ model Vendors {
   slug                  String?
   stripePublishableKey  String?
   stripeSecretKey       String?
+  esewaProductCode      String?
+  esewaSecretKey        String?
   businessHours         BusinessHour[]
   customers             Customer[]
   locations             Location[]                   @relation("VendorLocations")
@@ -86,10 +89,54 @@ model Vendors {
   paymentHistory        SubscriptionPaymentHistory[]
   paymentMethods        VendorPaymentMethod[]
   subscriptions         VendorSubscription[]
+  serviceCharges        VendorServiceCharge[]
+  taxes                 VendorTax[]
+  refundPolicyRules     RefundPolicyRule[]
+  pricingQuotes         BookingPricingQuote[]
   category              Category                     @relation(fields: [categoryId], references: [id])
   defaultLocation       Location?                    @relation("VendorDefaultLocation", fields: [defaultLocationId], references: [id])
   plan                  Plans                        @relation(fields: [planId], references: [id])
   user                  Users                        @relation(fields: [userId], references: [id])
+  settings              VendorSettings?
+}
+
+model VendorSettings {
+  id                         String   @id @default(cuid())
+  vendorId                   String   @unique
+  businessEmail              String?
+  website                    String?
+  countryCode                String   @default("NP")
+  currencyCode               String   @default("USD")
+  timeZone                   String   @default("Asia/Kathmandu")
+  dateFormat                 String   @default("DD/MM/YYYY")
+  timeFormat                 String   @default("12h")
+  onlineBookingEnabled       Boolean  @default(true)
+  manualBookingApproval      Boolean  @default(false)
+  minAdvanceNoticeMinutes    Int      @default(0)
+  maxAdvanceBookingDays      Int      @default(365)
+  allowCustomerCancellations Boolean  @default(true)
+  allowCustomerRescheduling  Boolean  @default(true)
+  cancellationDeadlineHours  Int?
+  cashPaymentsEnabled        Boolean  @default(true)
+  onlinePaymentsEnabled      Boolean  @default(true)
+  payAtBusinessEnabled       Boolean  @default(true)
+  depositsEnabled            Boolean  @default(true)
+  defaultPrepaymentType      String   @default("pay_later")
+  defaultAllowPayAtBusiness  Boolean  @default(true)
+  defaultDepositPercentage   Float?
+  paymentInstructions        String?
+  refundPolicyEnabled        Boolean  @default(true)
+  allowServicePricingOptOut  Boolean  @default(true)
+  notifyNewBooking           Boolean  @default(false)
+  notifyBookingConfirmation  Boolean  @default(true)
+  notifyBookingCancellation  Boolean  @default(false)
+  notifyBookingReminder      Boolean  @default(false)
+  notifyPaymentConfirmation  Boolean  @default(false)
+  createdAt                  DateTime @default(now())
+  updatedAt                  DateTime @updatedAt
+  vendor                     Vendors  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId])
 }
 
 model Category {
@@ -122,10 +169,10 @@ model Role {
 }
 
 model Bookings {
-  id                    String        @id @default(cuid())
+  id                    String                  @id @default(cuid())
   date                  DateTime
-  createdAt             DateTime      @default(now())
-  status                BookingStatus @default(PENDING)
+  createdAt             DateTime                @default(now())
+  status                BookingStatus           @default(PENDING)
   userId                String
   scheduledAt           DateTime
   serviceId             String
@@ -136,24 +183,38 @@ model Bookings {
   endTime               String?
   locationId            String?
   notes                 String?
-  paymentAmount         Float         @default(0)
-  paymentRequirement    String        @default("pay_later")
+  paymentAmount         Float                   @default(0)
+  paymentRequirement    String                  @default("pay_later")
+  depositAmount         Float                   @default(0)
   professionalId        String?
   scheduledEnd          DateTime?
   startTime             String?
-  paidAmount            Float         @default(0)
+  paidAmount            Float                   @default(0)
   paymentGroupId        String?
   paymentLink           String?
   paymentLinkExpiresAt  DateTime?
-  paymentStatus         PaymentStatus @default(UNPAID)
-  remainingBalance      Float         @default(0)
+  paymentStatus         PaymentStatus           @default(UNPAID)
+  remainingBalance      Float                   @default(0)
+  pricingCurrencyCode   String?
+  pricingServiceAmount  Decimal?                @db.Decimal(12, 4)
+  pricingChargeAmount   Decimal?                @db.Decimal(12, 4)
+  pricingTaxAmount      Decimal?                @db.Decimal(12, 4)
+  pricingTotalAmount    Decimal?                @db.Decimal(12, 4)
+  pricingChannel        ChargePaymentChannel?
+  canceledAt            DateTime?
+  cancellationReason    String?
   stripePaymentIntentId String?
-  customer              Customer?     @relation(fields: [customerId], references: [id])
-  location              Location?     @relation(fields: [locationId], references: [id])
-  professional          Professional? @relation(fields: [professionalId], references: [id])
-  service               Service       @relation(fields: [serviceId], references: [id])
-  user                  Users         @relation(fields: [userId], references: [id])
+  esewaTransactionUuid  String?                 @unique
+  esewaReferenceId      String?
+  customer              Customer?               @relation(fields: [customerId], references: [id])
+  location              Location?               @relation(fields: [locationId], references: [id])
+  professional          Professional?           @relation(fields: [professionalId], references: [id])
+  service               Service                 @relation(fields: [serviceId], references: [id])
+  user                  Users                   @relation(fields: [userId], references: [id])
   payments              Payment[]
+  chargeSnapshots       BookingChargeSnapshot[]
+  taxSnapshots          BookingTaxSnapshot[]
+  pricingQuote          BookingPricingQuote?
 
   @@index([customerId])
   @@index([professionalId])
@@ -162,14 +223,16 @@ model Bookings {
 }
 
 model Payment {
-  id        String        @id @default(cuid())
-  bookingId String
-  amount    Float
-  method    String
-  type      PaymentType
-  status    PaymentStatus @default(PAID)
-  createdAt DateTime      @default(now())
-  booking   Bookings      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  id             String          @id @default(cuid())
+  bookingId      String
+  amount         Float
+  method         String
+  type           PaymentType
+  status         PaymentStatus   @default(PAID)
+  createdAt      DateTime        @default(now())
+  refundedAmount Decimal         @default(0) @db.Decimal(12, 4)
+  booking        Bookings        @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  refunds        PaymentRefund[]
 
   @@index([bookingId, createdAt])
 }
@@ -210,23 +273,187 @@ model Location {
 }
 
 model Service {
-  id                 String     @id @default(cuid())
+  id                 String                    @id @default(cuid())
   name               String
   description        String?
   vendorId           String
   price              Float
   duration           Int
   locationId         String
-  color              String     @default("#2563eb")
+  color              String                    @default("#2563eb")
   depositType        String?
   depositValue       Float?
-  prepaymentType     String     @default("pay_later")
-  allowPayAtBusiness Boolean    @default(true)
+  prepaymentType     String                    @default("pay_later")
+  allowPayAtBusiness Boolean                   @default(true)
+  pricingMode        ServicePricingMode        @default(GLOBAL)
   booking            Bookings[]
-  location           Location   @relation(fields: [locationId], references: [id])
-  vendor             Vendors    @relation(fields: [vendorId], references: [id])
+  chargeOverrides    ServiceChargeAssignment[]
+  taxOverrides       ServiceTaxAssignment[]
+  pricingQuotes      BookingPricingQuote[]
+  location           Location                  @relation(fields: [locationId], references: [id])
+  vendor             Vendors                   @relation(fields: [vendorId], references: [id])
 
   @@unique([name, vendorId, locationId])
+}
+
+model VendorServiceCharge {
+  id               String                    @id @default(cuid())
+  vendorId         String
+  name             String
+  calculationType  ChargeCalculationType
+  value            Decimal                   @db.Decimal(12, 4)
+  applicationScope PricingApplicationScope   @default(ALL_SERVICES)
+  paymentChannel   ChargePaymentChannel      @default(BOTH)
+  taxable          Boolean                   @default(false)
+  active           Boolean                   @default(true)
+  createdAt        DateTime                  @default(now())
+  updatedAt        DateTime                  @updatedAt
+  vendor           Vendors                   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  services         ServiceChargeAssignment[]
+  snapshots        BookingChargeSnapshot[]
+
+  @@unique([vendorId, name])
+  @@index([vendorId, active])
+  @@index([vendorId, applicationScope, paymentChannel])
+}
+
+model VendorTax {
+  id                String                  @id @default(cuid())
+  vendorId          String
+  name              String
+  rate              Decimal                 @db.Decimal(8, 4)
+  calculationMethod TaxCalculationMethod
+  applicationScope  PricingApplicationScope @default(ALL_SERVICES)
+  appliesToCharges  Boolean                 @default(false)
+  active            Boolean                 @default(true)
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+  vendor            Vendors                 @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  services          ServiceTaxAssignment[]
+  snapshots         BookingTaxSnapshot[]
+
+  @@unique([vendorId, name])
+  @@index([vendorId, active])
+  @@index([vendorId, applicationScope])
+}
+
+model ServiceChargeAssignment {
+  serviceId String
+  chargeId  String
+  service   Service             @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  charge    VendorServiceCharge @relation(fields: [chargeId], references: [id], onDelete: Cascade)
+
+  @@id([serviceId, chargeId])
+  @@index([chargeId])
+}
+
+model ServiceTaxAssignment {
+  serviceId String
+  taxId     String
+  service   Service   @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  tax       VendorTax @relation(fields: [taxId], references: [id], onDelete: Cascade)
+
+  @@id([serviceId, taxId])
+  @@index([taxId])
+}
+
+model BookingChargeSnapshot {
+  id              String                @id @default(cuid())
+  bookingId       String
+  chargeId        String?
+  name            String
+  calculationType ChargeCalculationType
+  rateOrValue     Decimal               @db.Decimal(12, 4)
+  amount          Decimal               @db.Decimal(12, 4)
+  taxable         Boolean               @default(false)
+  paymentChannel  ChargePaymentChannel
+  createdAt       DateTime              @default(now())
+  booking         Bookings              @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  charge          VendorServiceCharge?  @relation(fields: [chargeId], references: [id], onDelete: SetNull)
+
+  @@index([bookingId])
+  @@index([chargeId])
+}
+
+model BookingTaxSnapshot {
+  id                   String               @id @default(cuid())
+  bookingId            String
+  taxId                String?
+  name                 String
+  rate                 Decimal              @db.Decimal(8, 4)
+  calculationMethod    TaxCalculationMethod
+  taxableServiceAmount Decimal              @db.Decimal(12, 4)
+  taxableChargeAmount  Decimal              @db.Decimal(12, 4)
+  amount               Decimal              @db.Decimal(12, 4)
+  appliesToCharges     Boolean              @default(false)
+  createdAt            DateTime             @default(now())
+  booking              Bookings             @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  tax                  VendorTax?           @relation(fields: [taxId], references: [id], onDelete: SetNull)
+
+  @@index([bookingId])
+  @@index([taxId])
+}
+
+model BookingPricingQuote {
+  id                    String               @id @default(cuid())
+  stripePaymentIntentId String               @unique
+  vendorId              String
+  serviceId             String
+  locationId            String
+  professionalId        String?
+  scheduledAt           DateTime
+  startTime             String
+  customerEmail         String
+  verificationId        String
+  currencyCode          String
+  paymentRequirement    String
+  paymentAmount         Decimal              @db.Decimal(12, 4)
+  depositAmount         Decimal              @db.Decimal(12, 4)
+  pricingServiceAmount  Decimal              @db.Decimal(12, 4)
+  pricingChargeAmount   Decimal              @db.Decimal(12, 4)
+  pricingTaxAmount      Decimal              @db.Decimal(12, 4)
+  pricingTotalAmount    Decimal              @db.Decimal(12, 4)
+  pricingChannel        ChargePaymentChannel
+  pricingSnapshot       Json
+  pricingFingerprint    String
+  bookingId             String?              @unique
+  createdAt             DateTime             @default(now())
+  vendor                Vendors              @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  service               Service              @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  booking               Bookings?            @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+
+  @@index([vendorId, createdAt])
+  @@index([serviceId])
+}
+
+model RefundPolicyRule {
+  id                 String   @id @default(cuid())
+  vendorId           String
+  minimumHoursBefore Int
+  refundPercentage   Decimal  @db.Decimal(5, 2)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  vendor             Vendors  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@unique([vendorId, minimumHoursBefore])
+  @@index([vendorId, minimumHoursBefore])
+}
+
+model PaymentRefund {
+  id              String       @id @default(cuid())
+  paymentId       String
+  amount          Decimal      @db.Decimal(12, 4)
+  status          RefundStatus
+  method          String
+  reason          String
+  idempotencyKey  String?      @unique
+  stripeRefundId  String?      @unique
+  createdByUserId String?
+  createdAt       DateTime     @default(now())
+  payment         Payment      @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  createdBy       Users?       @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([paymentId, createdAt])
 }
 
 model Professional {
@@ -452,6 +679,40 @@ enum PaymentStatus {
 enum PaymentType {
   DEPOSIT
   BALANCE
+}
+
+enum ChargeCalculationType {
+  PERCENTAGE
+  FIXED
+}
+
+enum ChargePaymentChannel {
+  ONLINE
+  IN_PERSON
+  BOTH
+}
+
+enum PricingApplicationScope {
+  ALL_SERVICES
+  SELECTED_SERVICES
+}
+
+enum TaxCalculationMethod {
+  INCLUSIVE
+  EXCLUSIVE
+}
+
+enum ServicePricingMode {
+  GLOBAL
+  CUSTOM
+  NONE
+}
+
+enum RefundStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  MANUALLY_RECORDED
 }
 
 enum AccountStatus {

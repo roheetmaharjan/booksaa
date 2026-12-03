@@ -1,11 +1,9 @@
 "use client";
 
 import { Footprints } from "lucide-react";
-import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { initials } from "@/lib/appointments";
 import { StageBadges } from "./StageBadges";
-import BookingDetailsPopover from "@/components/checkout/BookingDetailsPopover";
 
 const accentByStage = {
   unconfirmed: "before:bg-status-unconfirmed",
@@ -16,17 +14,9 @@ const accentByStage = {
   completed: "before:bg-status-completed",
 };
 
-export function AppointmentCard({ appt, active, onSelect, onCheckout, onDragStart, onDragEnd }) {
-  const [selectedBooking, setSelectedBooking] = useState(null);
-  const [bookingDetailsOpen, setBookingDetailsOpen] = useState(false);
-  const openBookingDetails = () => {
-    setSelectedBooking(appt);
-    setBookingDetailsOpen(true);
-    onSelect?.();
-  };
-
-  const card = (
-    <button type="button" draggable={appt.stage !== "completed"} onDragStart={(event) => onDragStart?.(event, appt)} onDragEnd={onDragEnd} onClick={openBookingDetails} className={cn("group relative w-full overflow-hidden rounded-md border bg-card px-3 py-2.5 text-left shadow-card transition-all", appt.stage === "completed" ? "cursor-default" : "cursor-grab active:cursor-grabbing", "before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:content-['']", accentByStage[appt.stage], active ? "border-primary ring-2 ring-primary/25" : "border-border hover:-translate-y-px hover:border-primary/40 hover:shadow-pop/40")}>
+export function AppointmentCard({ appt, active, onSelect, onDragStart, onDragEnd }) {
+  return (
+      <button type="button" draggable={appt.stage !== "completed"} onDragStart={(event) => onDragStart?.(event, appt)} onDragEnd={onDragEnd} onClick={onSelect} className={cn("group relative w-full overflow-hidden rounded-md border bg-card px-3 py-2.5 text-left shadow-card transition-all", appt.stage === "completed" ? "cursor-default" : "cursor-grab active:cursor-grabbing", "before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:content-['']", accentByStage[appt.stage], active ? "border-primary ring-2 ring-primary/25" : "border-border hover:-translate-y-px hover:border-primary/40 hover:shadow-pop/40")}>
           <div className="flex items-start gap-2.5">
             <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-secondary text-[11px] font-semibold text-secondary-foreground">{initials(appt.client)}</span>
 
@@ -44,24 +34,11 @@ export function AppointmentCard({ appt, active, onSelect, onCheckout, onDragStar
               )}
 
               <span className="mt-0.5 block truncate text-[15px] font-medium leading-snug">{appt.client}</span>
-              {appt.services.length > 1 && <span className="mt-0.5 block text-[11px] text-muted-foreground">{appt.services.length} services booked</span>}
+              <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{appt.services.map((service) => service.name).join(" · ")}</span>
             </div>
 
             <StageBadges appt={appt} />
           </div>
-    </button>
-  );
-
-  return (
-      <BookingDetailsPopover
-        bookings={selectedBooking}
-        onCheckout={(booking) => {
-          setBookingDetailsOpen(false);
-          onCheckout?.(booking);
-        }}
-        open={bookingDetailsOpen}
-        onOpenChange={setBookingDetailsOpen}
-        trigger={card}
-      />
+      </button>
   );
 }

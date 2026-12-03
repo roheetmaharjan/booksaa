@@ -11,11 +11,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PriceField } from "@/components/common/PriceField";
 import { useFormState } from "@/hooks/useFormState";
 import { useState, useEffect } from "react";
 import { validateForm } from "@/utils/formValidator";
+import ServicePricingOverrides from "@/components/modals/ServicePricingOverrides";
 
 const SERVICE_COLOR_OPTIONS = [
   "#2563eb",
@@ -32,6 +32,7 @@ export default function EditService({
   openEdit,
   setEditServiceOpen,
   service,
+  slug,
   onEdited
 }) {
   const [formErrors, setFormErrors] = useState({});
@@ -48,9 +49,9 @@ export default function EditService({
     price: "",
     duration: "",
     locationId: "",
-    prepaymentType: "pay_later",
-    depositType: "percent",
-    depositValue: "",
+    pricingMode: "GLOBAL",
+    chargeIds: [],
+    taxIds: [],
   });
 
   useEffect(() => {
@@ -63,9 +64,9 @@ export default function EditService({
         price: service.price || "",
         duration: service.duration || "",
         locationId: service.locationId || "",
-        prepaymentType: service.prepaymentType || "pay_later",
-        depositType: service.depositType || "percent",
-        depositValue: service.depositValue ?? "",
+        pricingMode: service.pricingMode || "GLOBAL",
+        chargeIds: (service.chargeOverrides || []).map((assignment) => assignment.chargeId),
+        taxIds: (service.taxOverrides || []).map((assignment) => assignment.taxId),
       });
     }
   }, [service, setServiceForm]);
@@ -81,6 +82,10 @@ export default function EditService({
     const errors = validateForm(serviceForm, validationRules);
     setFormErrors(errors);
     if (Object.keys(errors).length > 0) return;
+    if (serviceForm.pricingMode === "CUSTOM" && !serviceForm.chargeIds.length && !serviceForm.taxIds.length) {
+      toast.error("Choose at least one custom charge or tax, or select no additional charges.");
+      return;
+    }
 
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/services/${service.id}`, {
@@ -190,60 +195,19 @@ export default function EditService({
               )}
             </div>
           </div>
+          <ServicePricingOverrides
+            slug={slug}
+            value={serviceForm}
+            onChange={(pricing) => setServiceForm((current) => ({ ...current, ...pricing }))}
+          />
           <div className="mt-3 grid gap-3 rounded-md border bg-slate-50 p-3">
-            <div>
-              <Label>Payment rule</Label>
-              <Select
-                value={serviceForm.prepaymentType}
-                onValueChange={(value) => setServiceForm((prev) => ({ ...prev, prepaymentType: value }))}
-              >
-                <SelectTrigger className="mt-1 bg-white">
-                  <SelectValue placeholder="Select payment rule" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="pay_later">Pay later</SelectItem>
-                  <SelectItem value="full">Full prepayment</SelectItem>
-                  <SelectItem value="deposit">Deposit</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            {serviceForm.prepaymentType === "deposit" && (
-              <div className="grid gap-2 sm:grid-cols-[160px_1fr]">
-                <div>
-                  <Label>Deposit type</Label>
-                  <Select
-                    value={serviceForm.depositType}
-                    onValueChange={(value) => setServiceForm((prev) => ({ ...prev, depositType: value }))}
-                  >
-                    <SelectTrigger className="mt-1 bg-white">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="percent">Percent</SelectItem>
-                      <SelectItem value="fixed">Fixed amount</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div>
-                  <Label htmlFor="depositValue">Deposit value</Label>
-                  <Input
-                    id="depositValue"
-                    name="depositValue"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={serviceForm.depositValue}
-                    onChange={handleServiceChange}
-                    placeholder={serviceForm.depositType === "fixed" ? "25.00" : "25"}
-                    className="mt-1 bg-white"
-                  />
-                </div>
-              </div>
-            )}
+            <p className="text-sm text-muted-foreground">
+              Payment settings for this service are managed in Settings &gt; Deposits.
+            </p>
           </div>
           <DialogFooter className="mt-4">
-            <Button variant="secondary">Cancel</Button>
-            <Button type="submit" onClick={handleUpdate}>Save</Button>
+            <Button type="button" variant="secondary" onClick={() => setEditServiceOpen(false)}>Cancel</Button>
+            <Button type="submit">Save</Button>
           </DialogFooter>
         </DialogContent>
       </form>

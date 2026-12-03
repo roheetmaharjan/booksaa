@@ -8,27 +8,39 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
 function formatDate(date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
 
   return `${year}-${month}-${day}`;
 }
 
-function getMonday(date) {
-  const result = new Date(date);
-  result.setHours(0, 0, 0, 0);
+function getTodayInTimeZone(timeZone) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date()).map((part) => [part.type, Number(part.value)]));
+  return new Date(Date.UTC(parts.year, parts.month - 1, parts.day));
+}
 
-  const day = result.getDay();
-  result.setDate(result.getDate() - (day === 0 ? 6 : day - 1));
-
-  return result;
+function formatDateLabel(date, dateFormat) {
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  if (dateFormat === "MM/DD/YYYY") return `${month}/${day}/${year}`;
+  if (dateFormat === "YYYY-MM-DD") return `${year}-${month}-${day}`;
+  return `${day}/${month}/${year}`;
 }
 
 function getMinutes(time) {
   const match = time.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
 
-  if (!match) return Number.MAX_SAFE_INTEGER;
+  if (!match) {
+    const time24Match = time.match(/^(\d{2}):(\d{2})$/);
+    return time24Match ? Number(time24Match[1]) * 60 + Number(time24Match[2]) : Number.MAX_SAFE_INTEGER;
+  }
 
   let hour = Number(match[1]);
   const minute = Number(match[2]);
@@ -40,14 +52,12 @@ function getMinutes(time) {
   return hour * 60 + minute;
 }
 
-export default function DateTimeSelect({ slug, locationId, serviceId, professionalId, professionalName, initialAppointment, onContinue, onBack }) {
-  const [selectedDate, setSelectedDate] = useState(() => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return today;
+export default function DateTimeSelect({ slug, locationId, serviceId, professionalId, professionalName, initialAppointment, onContinue, onBack, timeZone = "Asia/Kathmandu", dateFormat = "DD/MM/YYYY" }) {
+  const [selectedDate, setSelectedDate] = useState(() => getTodayInTimeZone(timeZone));
+  const [visibleMonth, setVisibleMonth] = useState(() => {
+    const today = getTodayInTimeZone(timeZone);
+    return new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1));
   });
-
-  const [weekStart, setWeekStart] = useState(() => getMonday(new Date()));
   const [selectedTime, setSelectedTime] = useState("");
   const [availability, setAvailability] = useState({});
   const [loading, setLoading] = useState(false);
@@ -57,31 +67,41 @@ export default function DateTimeSelect({ slug, locationId, serviceId, profession
     if (!initialAppointment) return;
 
     const [year, month, day] = initialAppointment.date.split("-").map(Number);
-    const date = new Date(year, month - 1, day);
-    date.setHours(0, 0, 0, 0);
+    const date = new Date(Date.UTC(year, month - 1, day));
     setSelectedDate(date);
-    setWeekStart(getMonday(date));
+    setVisibleMonth(new Date(Date.UTC(year, month - 1, 1)));
     setSelectedTime(initialAppointment.time);
   }, [initialAppointment]);
 
   const days = useMemo(() => {
-    return Array.from({ length: 7 }, (_, index) => {
-      const date = new Date(weekStart);
-      date.setDate(weekStart.getDate() + index);
+    const year = visibleMonth.getUTCFullYear();
+    const month = visibleMonth.getUTCMonth();
+    const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
 
+    return Array.from({ length: daysInMonth }, (_, index) => {
+      const date = new Date(Date.UTC(year, month, index + 1));
       return {
         date,
         key: formatDate(date),
-        day: date.toLocaleDateString("en-US", {
-          weekday: "short",
-        }),
-        number: date.getDate(),
+        number: date.getUTCDate(),
       };
     });
-  }, [weekStart]);
+  }, [visibleMonth]);
+
+  const calendarCells = useMemo(() => {
+    const firstDay = new Date(Date.UTC(visibleMonth.getUTCFullYear(), visibleMonth.getUTCMonth(), 1)).getUTCDay();
+    const leadingEmptyDays = (firstDay + 6) % 7;
+    const cells = [...Array(leadingEmptyDays).fill(null), ...days];
+    while (cells.length % 7 !== 0) cells.push(null);
+    return cells;
+  }, [days, visibleMonth]);
 
   const selectedDateKey = formatDate(selectedDate);
   const selectedSlots = availability[selectedDateKey] ?? [];
+  const availableSlots = useMemo(
+    () => selectedSlots.filter((slot) => slot.available).sort((a, b) => getMinutes(a.time) - getMinutes(b.time)),
+    [selectedSlots],
+  );
 
   // Fetch availability for each day displayed in the calendar.
   useEffect(() => {
@@ -96,6 +116,7 @@ export default function DateTimeSelect({ slug, locationId, serviceId, profession
     async function fetchAvailability() {
       setLoading(true);
       setError("");
+      setAvailability({});
 
       try {
         const results = await Promise.all(
@@ -145,36 +166,13 @@ export default function DateTimeSelect({ slug, locationId, serviceId, profession
     };
   }, [slug, locationId, serviceId, professionalId, days]);
 
-  const times = useMemo(() => {
-    const allTimes = new Set();
-
-    Object.values(availability).forEach((slots) => {
-      slots.forEach((slot) => allTimes.add(slot.time));
-    });
-
-    return Array.from(allTimes).sort((a, b) => getMinutes(a) - getMinutes(b));
-  }, [availability]);
-
   const selectedSlot = selectedSlots.find((slot) => slot.time === selectedTime && slot.available);
 
-  const handlePreviousWeek = () => {
+  const handleMonthChange = (offset) => {
     setSelectedTime("");
-    setWeekStart((previous) => {
-      const next = new Date(previous);
-      next.setDate(next.getDate() - 7);
-      setSelectedDate(next);
-      return next;
-    });
-  };
-
-  const handleNextWeek = () => {
-    setSelectedTime("");
-    setWeekStart((previous) => {
-      const next = new Date(previous);
-      next.setDate(next.getDate() + 7);
-      setSelectedDate(next);
-      return next;
-    });
+    const next = new Date(Date.UTC(visibleMonth.getUTCFullYear(), visibleMonth.getUTCMonth() + offset, 1));
+    setVisibleMonth(next);
+    setSelectedDate(next);
   };
 
   const handleContinue = () => {
@@ -190,46 +188,17 @@ export default function DateTimeSelect({ slug, locationId, serviceId, profession
     });
   };
 
-  const weekEnd = days[6]?.date;
-
-  const weekLabel = weekEnd
-    ? `${days[0].date.toLocaleDateString("en-US", {
-        day: "numeric",
-        month: "short",
-      })} – ${weekEnd.toLocaleDateString("en-US", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })}`
-    : "";
+  const monthLabel = visibleMonth.toLocaleDateString("en-US", {
+    timeZone: "UTC",
+    month: "long",
+    year: "numeric",
+  });
 
   return (
     <>
-      <div className="mb-4">
-        <h1 className="text-xl font-bold tracking-tight text-slate-900">Select a Date &amp; Time</h1>
-        <p className="mt-1 text-sm text-slate-500">Choose an available appointment slot.</p>
-      </div>
-
       <div className="space-y-3">
         <Card className="w-full border-none shadow-none">
           <CardContent className="!p-0">
-            {/* Calendar header */}
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <span className="text-xs font-bold text-slate-700">{weekLabel}</span>
-
-                <div className="inline-flex overflow-hidden rounded-lg border border-slate-200 bg-white">
-                  <Button type="button" variant="ghost" size="icon" className="h-8 w-8 rounded-none border-r" onClick={handlePreviousWeek} aria-label="Previous week">
-                    <ChevronLeft className="h-4 w-4" />
-                  </Button>
-
-                  <Button type="button" variant="ghost" size="icon" className="h-8 w-8 rounded-none" onClick={handleNextWeek} aria-label="Next week">
-                    <ChevronRight className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            </div>
-
             {error && (
               <div className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">
                 {error}
@@ -237,92 +206,98 @@ export default function DateTimeSelect({ slug, locationId, serviceId, profession
                   type="button"
                   variant="link"
                   className="ml-2 h-auto p-0 text-red-700"
-                  onClick={() => {
-                    // Changing the week triggers a fresh availability request.
-                    setWeekStart((previous) => new Date(previous));
-                  }}
+                  onClick={() => setVisibleMonth((previous) => new Date(previous))}
                 >
                   Try again
                 </Button>
               </div>
             )}
 
-            {/* Calendar */}
-            <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white">
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[480px] table-fixed border-collapse text-center">
-                  <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50/70">
-                      {days.map((day) => {
-                        const isSelected = selectedDateKey === day.key;
+            <div className="grid gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(260px,0.8fr)]">
+              <section className="rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5">
+                <div className="mb-5 flex items-center justify-between gap-3">
+                  <h2 className="font-semibold text-slate-900">{monthLabel}</h2>
+                  <div className="inline-flex overflow-hidden rounded-lg border border-slate-200">
+                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8 rounded-none border-r" onClick={() => handleMonthChange(-1)} aria-label="Previous month">
+                      <ChevronLeft className="h-4 w-4" />
+                    </Button>
+                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8 rounded-none" onClick={() => handleMonthChange(1)} aria-label="Next month">
+                      <ChevronRight className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
 
-                        return (
-                          <th key={day.key} className="px-1 py-3">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (selectedDateKey !== day.key) setSelectedTime("");
-                                setSelectedDate(day.date);
-                              }}
-                              className={`mx-auto flex min-w-10 flex-col items-center rounded-lg px-2 py-1 ${isSelected ? "bg-primary text-slate-800" : "text-slate-700 hover:bg-slate-100"}`}
-                            >
-                              <span className="text-sm font-bold">{day.number}</span>
-                              <span className="mt-0.5 text-[10px] font-bold uppercase">{day.day}</span>
-                            </button>
-                          </th>
-                        );
-                      })}
-                    </tr>
-                  </thead>
+                <div className="grid grid-cols-7 text-center">
+                  {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((weekday) => (
+                    <div key={weekday} className="pb-2 text-xs font-medium text-slate-500">{weekday}</div>
+                  ))}
+                  {calendarCells.map((day, index) => {
+                    if (!day) return <div key={`empty-${index}`} className="h-12" aria-hidden="true" />;
 
-                  <tbody className="divide-y divide-slate-100 text-xs">
-                    {loading && times.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className="py-10 text-slate-500">
-                          <LoaderCircle className="mx-auto mb-2 h-5 w-5 animate-spin" />
-                          Loading availability...
-                        </td>
-                      </tr>
-                    ) : times.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className="py-10 text-sm text-slate-500">
-                          No available time slots found.
-                        </td>
-                      </tr>
-                    ) : (
-                      times.map((time) => (
-                        <tr key={time}>
-                          {days.map((day) => {
-                            const slot = (availability[day.key] ?? []).find((item) => item.time === time);
+                    const isSelected = selectedDateKey === day.key;
+                    const hasAvailability = (availability[day.key] ?? []).some((slot) => slot.available);
 
-                            const isAvailable = slot?.available === true;
-                            const isSelected = selectedDateKey === day.key && selectedTime === time && isAvailable;
+                    return (
+                      <div key={day.key} className="flex h-12 items-center justify-center">
+                        <button
+                          type="button"
+                          aria-label={`${day.key}${hasAvailability ? ", available times" : ", no available times"}`}
+                          aria-pressed={isSelected}
+                          onClick={() => {
+                            if (selectedDateKey !== day.key) setSelectedTime("");
+                            setSelectedDate(day.date);
+                          }}
+                          className={`flex h-10 w-10 flex-col items-center justify-center rounded-full border text-sm transition-colors ${isSelected ? "border-primary bg-primary/10 font-semibold text-primary" : "border-transparent text-slate-700 hover:bg-slate-100"}`}
+                        >
+                          <span>{day.number}</span>
+                          {hasAvailability && <span className="mt-0.5 h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" />}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
 
-                            return (
-                              <td key={`${day.key}-${time}`} className="px-1 py-2.5">
-                                {!slot || !isAvailable ? (
-                                  <span className="text-slate-300">—</span>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setSelectedDate(day.date);
-                                      setSelectedTime(time);
-                                    }}
-                                    className={`rounded-lg px-2 py-1.5 transition-colors ${isSelected ? "bg-primary font-bold text-primary-foreground" : "font-medium text-slate-800 hover:bg-slate-100"}`}
-                                  >
-                                    {time}
-                                  </button>
-                                )}
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              <section className="rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 max-h-5xl">
+                <div className="mb-3">
+                  <h2 className="font-semibold text-slate-900">Available times</h2>
+                  <p className="mt-1 text-sm text-slate-500">
+                    {selectedDate.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long" })}, {formatDateLabel(selectedDate, dateFormat)}
+                  </p>
+                </div>
+
+                {loading ? (
+                  <div className="flex min-h-48 flex-col items-center justify-center text-sm text-slate-500">
+                    <LoaderCircle className="mb-2 h-5 w-5 animate-spin" />
+                    Loading available times...
+                  </div>
+                ) : error ? (
+                  <div className="flex min-h-48 items-center justify-center text-center text-sm text-slate-500">
+                    Unable to load times. Please try again.
+                  </div>
+                ) : availableSlots.length > 0 ? (
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
+                    {availableSlots.map((slot) => {
+                      const isSelected = selectedTime === slot.time;
+                      return (
+                        <button
+                          key={slot.time}
+                          type="button"
+                          onClick={() => setSelectedTime(slot.time)}
+                          className={`rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${isSelected ? "border-primary bg-primary text-primary-foreground" : "border-slate-200 text-slate-700 hover:border-primary hover:text-primary"}`}
+                        >
+                          {slot.time}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="flex min-h-48 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 px-4 text-center">
+                    <p className="font-semibold text-slate-700">All slots booked</p>
+                    <p className="mt-1 text-sm text-slate-500">Choose another day to see available times.</p>
+                  </div>
+                )}
+              </section>
             </div>
 
             {/* Selected appointment */}
@@ -330,12 +305,7 @@ export default function DateTimeSelect({ slug, locationId, serviceId, profession
               <div>
                 <p className="text-[11px] font-medium text-slate-400">Selected appointment</p>
                 <p className="mt-1 text-sm font-bold text-slate-800">
-                  {selectedDate.toLocaleDateString("en-US", {
-                    weekday: "short",
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric",
-                  })}
+                  {selectedDate.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" })}, {formatDateLabel(selectedDate, dateFormat)}
                   {selectedTime ? ` at ${selectedTime}` : ""}
                 </p>
               </div>

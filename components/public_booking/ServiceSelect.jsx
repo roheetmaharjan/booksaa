@@ -3,8 +3,9 @@
 import { ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { formatVendorCurrency } from "@/lib/vendor-currency";
 
-export default function ServiceSelect({ services, selectedService, onSelectService }) {
+export default function ServiceSelect({ services, selectedService, onSelectService, currencyCode = "USD" }) {
   return (
     <>
       {/* Header */}
@@ -23,9 +24,9 @@ export default function ServiceSelect({ services, selectedService, onSelectServi
             <DropdownMenuItem key={service.id} onSelect={() => onSelectService(service)} className="flex cursor-pointer items-center justify-between gap-4 py-3">
               <span className="min-w-0">
                 <span className="block truncate text-sm font-semibold">{service.name}</span>
-                <span className="text-xs text-slate-500">{service.duration} min · {service.prepaymentType === "full" ? "Full payment required" : service.prepaymentType === "deposit" ? `Deposit required (${service.depositType === "fixed" ? `$${service.depositValue}` : `${service.depositValue}%`})` : "Pay at business"}</span>
+                <span className="text-xs text-slate-500">{service.duration} min · {service.prepaymentType === "full" ? "Full payment required" : service.prepaymentType === "deposit" ? `Deposit required (${service.depositType === "fixed" ? formatVendorCurrency(service.depositValue, currencyCode) : `${service.depositValue}%`})` : "Pay at business"}</span>
               </span>
-              <span className="shrink-0 text-sm font-bold">${service.price}</span>
+              <span className="shrink-0 text-sm font-bold">{formatVendorCurrency(service.price, currencyCode)}</span>
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>

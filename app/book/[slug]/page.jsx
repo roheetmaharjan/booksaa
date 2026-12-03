@@ -14,16 +14,47 @@ import EmailVerification from "@/components/public_booking/EmailVerification";
 import GuestDetails from "@/components/public_booking/GuestDetails";
 import PaymentSelect from "@/components/public_booking/PaymentSelect";
 import ServiceSelect from "@/components/public_booking/ServiceSelect";
+import { formatVendorCurrency } from "@/lib/vendor-currency";
+import PriceBreakdown from "@/components/public_booking/PriceBreakdown";
+import { RichTextContent } from "@/components/common/RichTextEditor";
 
 const flowStorageKey = "booksaa-guest-booking-flow";
 const bookingStateKey = "booksaa-booking-state";
-const serviceChargeRate = 0.1;
-const taxRate = 0.05;
+function formatBusinessDate(value, dateFormat = "DD/MM/YYYY") {
+  const [year, month, day] = String(value || "").split("-");
+  if (!year || !month || !day) return value || "";
+  if (dateFormat === "MM/DD/YYYY") return `${month}/${day}/${year}`;
+  if (dateFormat === "YYYY-MM-DD") return `${year}-${month}-${day}`;
+  return `${day}/${month}/${year}`;
+}
 
-const formatCurrency = (amount) => new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-}).format(amount);
+function formatBusinessTime(value, timeFormat = "24h") {
+  if (!value || timeFormat === "24h") return value;
+  const [rawHour, rawMinute] = value.split(":");
+  let hour = Number(rawHour);
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23) return value;
+  const period = hour >= 12 ? "PM" : "AM";
+  hour = hour % 12 || 12;
+  return `${hour}:${rawMinute} ${period}`;
+}
+
+function getBookingPriceSummary(booking) {
+  if (!booking?.pricingCurrencyCode) return null;
+  return {
+    currencyCode: booking.pricingCurrencyCode,
+    amountPaid: Number(booking.paidAmount || 0),
+    remainingBalance: Number(booking.remainingBalance || 0),
+    services: [{
+      name: booking.service?.name,
+      serviceAmount: Number(booking.pricingServiceAmount || 0),
+      chargeAmount: Number(booking.pricingChargeAmount || 0),
+      taxAmount: Number(booking.pricingTaxAmount || 0),
+      totalAmount: Number(booking.pricingTotalAmount || booking.paymentAmount || 0),
+      chargeSnapshots: booking.chargeSnapshots || [],
+      taxSnapshots: booking.taxSnapshots || [],
+    }],
+  };
+}
 
 async function requestJson(url, options) {
   const response = await fetch(url, {
@@ -69,6 +100,8 @@ export default function BookingServiceSelection() {
   const [confirmation, setConfirmation] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [flowError, setFlowError] = useState("");
+  const [pricingQuote, setPricingQuote] = useState(null);
+  const [pricingError, setPricingError] = useState("");
 
   const clearVerification = () => {
     setChallengeToken("");
@@ -161,6 +194,32 @@ export default function BookingServiceSelection() {
       cancelled = true;
     };
   }, [slug, locationId]);
+
+  useEffect(() => {
+    if (!slug || !locationId || !selectedService?.id) {
+      setPricingQuote(null);
+      setPricingError("");
+      return undefined;
+    }
+
+    let active = true;
+    const channel = ["deposit", "full"].includes(selectedService.prepaymentType) ? "ONLINE" : "IN_PERSON";
+    const query = new URLSearchParams({ serviceId: selectedService.id, locationId, channel });
+    requestJson(`/api/public/bookings/${slug}/pricing?${query}`)
+      .then((result) => {
+        if (active) {
+          setPricingQuote(result);
+          setPricingError("");
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setPricingQuote(null);
+          setPricingError(error.message || "Unable to calculate this booking price.");
+        }
+      });
+    return () => { active = false; };
+  }, [locationId, selectedService?.id, selectedService?.prepaymentType, slug]);
 
   useEffect(() => {
     if (!slug || !locationId || !selectedService?.id) {
@@ -296,13 +355,17 @@ export default function BookingServiceSelection() {
 
       if (selectedService?.prepaymentType === "full" || selectedService?.prepaymentType === "deposit") {
         setPaymentSetup(null);
-        try {
-          const setup = await createPaymentSetup(result.verifiedEmailToken);
-          setPaymentSetup(setup);
-          goToStep(5, { verifiedEmailToken: result.verifiedEmailToken, paymentSetup: setup });
-        } catch (error) {
-          setFlowError(error.message || "Unable to prepare the deposit payment.");
+        if (business.countryCode === "NP") {
           goToStep(5, { verifiedEmailToken: result.verifiedEmailToken, paymentSetup: null });
+        } else {
+          try {
+            const setup = await createPaymentSetup(result.verifiedEmailToken);
+            setPaymentSetup(setup);
+            goToStep(5, { verifiedEmailToken: result.verifiedEmailToken, paymentSetup: setup });
+          } catch (error) {
+            setFlowError(error.message || "Unable to prepare the deposit payment.");
+            goToStep(5, { verifiedEmailToken: result.verifiedEmailToken, paymentSetup: null });
+          }
         }
       } else {
         goToStep(5, { verifiedEmailToken: result.verifiedEmailToken });
@@ -334,7 +397,22 @@ export default function BookingServiceSelection() {
     }));
   }, [appointment, challengeToken, confirmation, contact, locationId, mockCode, paymentSetup, selectedService?.id, slug, verificationMode, verifiedEmailToken]);
 
-  const confirmBooking = useCallback(async (paymentIntentId) => {
+  const startEsewaPayment = useCallback(async () => {
+    await saveFlowForPayment();
+    return requestJson(`/api/public/bookings/${slug}/payment-intent`, {
+      method: "POST",
+      body: JSON.stringify({
+        ...appointment,
+        serviceId: selectedService.id,
+        verifiedEmailToken,
+        fullName: contact.fullName,
+        phone: contact.phone,
+        paymentProvider: "esewa",
+      }),
+    });
+  }, [appointment, contact.fullName, contact.phone, saveFlowForPayment, selectedService, slug, verifiedEmailToken]);
+
+  const confirmBooking = useCallback(async (paymentIntentId, esewaResponseData) => {
     setActionLoading(true);
     setFlowError("");
     try {
@@ -347,6 +425,7 @@ export default function BookingServiceSelection() {
           phone: contact.phone,
           verifiedEmailToken,
           ...(paymentIntentId ? { paymentIntentId } : {}),
+          ...(esewaResponseData ? { esewaResponseData } : {}),
         }),
       });
       setConfirmation(result);
@@ -356,6 +435,9 @@ export default function BookingServiceSelection() {
       nextUrl.searchParams.delete("payment_intent");
       nextUrl.searchParams.delete("payment_intent_client_secret");
       nextUrl.searchParams.delete("redirect_status");
+      nextUrl.searchParams.delete("esewa");
+      nextUrl.searchParams.delete("data");
+      nextUrl.searchParams.delete("transaction_uuid");
       window.history.replaceState({}, "", nextUrl);
     } catch (error) {
       setFlowError(error.message || "Unable to confirm the booking.");
@@ -389,11 +471,6 @@ export default function BookingServiceSelection() {
     appointment.serviceId === selectedService.id &&
     appointment.professionalId === professionalId
   );
-  const serviceSubtotal = Number(selectedService?.price || 0);
-  const serviceCharge = serviceSubtotal * serviceChargeRate;
-  const taxes = serviceSubtotal * taxRate;
-  const totalAmount = serviceSubtotal + serviceCharge + taxes;
-
   const showLoading = loading || !business;
 
   if (showLoading) {
@@ -408,6 +485,14 @@ export default function BookingServiceSelection() {
     return (
       <main className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
         <p role="alert" className="text-sm text-red-600">{pageError}</p>
+      </main>
+    );
+  }
+
+  if (!business.onlineBookingEnabled && currentStep <= 2) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
+        <p className="max-w-md rounded-xl border border-slate-200 bg-white p-6 text-center text-slate-600">Online booking is currently unavailable for this business. Please contact them directly.</p>
       </main>
     );
   }
@@ -428,6 +513,7 @@ export default function BookingServiceSelection() {
                   <div className="min-w-0">
                     <h1 className="truncate text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">{business.name}</h1>
                     <p className="mt-1 flex items-center gap-1.5 text-sm font-medium text-slate-500"><MapPin className="h-4 w-4 shrink-0 text-slate-400" />{location?.address || location?.name}</p>
+                    {(business.businessEmail || business.website) && <p className="mt-1 text-sm text-slate-500">{business.businessEmail && <a className="mr-3 underline" href={`mailto:${business.businessEmail}`}>{business.businessEmail}</a>}{business.website && <a className="underline" href={business.website} target="_blank" rel="noreferrer">Website</a>}</p>}
                   </div>
                 </div>
                 {location?.status?.label && <span className={`w-fit rounded-full px-3 py-1 text-xs font-semibold ${location.status.isOpen ? "border border-emerald-200 bg-emerald-50 text-emerald-700" : "border border-slate-200 bg-white text-slate-500"}`}>{location.status.label} today</span>}
@@ -458,7 +544,7 @@ export default function BookingServiceSelection() {
 
             <section id="about-business" className="space-y-3">
               <h2 className="text-xl font-bold text-slate-900">About {business.name}</h2>
-              <p className="whitespace-pre-line text-sm leading-relaxed text-slate-600 sm:text-base">{business.description || `Book an appointment at ${business.name}. Choose a service and an available time to continue.`}</p>
+              <RichTextContent value={business.description} fallback={`Book an appointment at ${business.name}. Choose a service and an available time to continue.`} className="whitespace-pre-line text-sm leading-relaxed text-slate-600 sm:text-base [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5" />
             </section>
 
             <section id="available-services" className="space-y-4">
@@ -466,7 +552,7 @@ export default function BookingServiceSelection() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {services.map((service) => (
                   <article key={service.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <div className="flex items-start justify-between gap-3"><h3 className="font-semibold text-slate-900">{service.name}</h3><span className="shrink-0 font-bold text-slate-900">${service.price}</span></div>
+                    <div className="flex items-start justify-between gap-3"><h3 className="font-semibold text-slate-900">{service.name}</h3><span className="shrink-0 font-bold text-slate-900">{formatVendorCurrency(service.price, business.currencyCode)}</span></div>
                     <p className="mt-2 text-xs text-slate-500">{service.duration} min · {service.prepaymentType === "deposit" ? "Deposit required" : service.prepaymentType === "full" ? "Full payment required" : "Pay at business"}</p>
                     {service.description && <p className="mt-2 text-sm leading-relaxed text-slate-600">{service.description}</p>}
                   </article>
@@ -481,7 +567,7 @@ export default function BookingServiceSelection() {
                 {(location?.businessHours || []).map((hours) => (
                   <div key={hours.day} className="flex justify-between gap-4 border-b border-slate-100 py-2.5 text-sm last:border-0">
                     <span className="text-slate-600">{hours.day}</span>
-                    <span className={hours.isOpen ? "font-medium text-slate-900" : "text-slate-400"}>{hours.isOpen ? `${hours.openTime} – ${hours.closeTime}` : "Closed"}</span>
+                    <span className={hours.isOpen ? "font-medium text-slate-900" : "text-slate-400"}>{hours.isOpen ? `${formatBusinessTime(hours.openTime, business.timeFormat)} – ${formatBusinessTime(hours.closeTime, business.timeFormat)}` : "Closed"}</span>
                   </div>
                 ))}
                 {!location?.businessHours?.length && <p className="text-sm text-slate-500">Business hours aren’t listed for this location.</p>}
@@ -504,6 +590,7 @@ export default function BookingServiceSelection() {
               </div>
               <ServiceSelect
                 services={services}
+                currencyCode={business.currencyCode}
                 selectedService={selectedService}
                 onSelectService={(service) => {
                   if (selectedService?.id !== service.id) {
@@ -549,30 +636,12 @@ export default function BookingServiceSelection() {
                   disabled={!locationId || !selectedService || !professionalId}
                   onClick={() => setDateTimeOpen(true)}
                 >
-                  {appointment ? `${appointment.date} at ${appointment.time}` : "Select date and time"}
+                  {appointment ? `${formatBusinessDate(appointment.date, business.dateFormat)} at ${appointment.time}` : "Select date and time"}
                 </Button>
               </div>
-              <div className="mt-5 space-y-2 border-t border-slate-200 pt-4 text-sm">
-                <div className="flex items-center justify-between gap-4 text-slate-600">
-                  <span>Service price</span>
-                  <span className="font-medium text-slate-900">{formatCurrency(serviceSubtotal)}</span>
-                </div>
-                <div className="flex items-center justify-between gap-4 text-slate-600">
-                  <span>Service charge (10%)</span>
-                  <span className="font-medium text-slate-900">{formatCurrency(serviceCharge)}</span>
-                </div>
-                <div className="flex items-center justify-between gap-4 text-slate-600">
-                  <span>Taxes &amp; fees (VAT 5%)</span>
-                  <span className="font-medium text-slate-900">{formatCurrency(taxes)}</span>
-                </div>
-                <div className="flex items-baseline justify-between gap-4 border-t border-dashed border-slate-200 pt-3">
-                  <div>
-                    <span className="font-bold text-slate-900">Total amount</span>
-                    <p className="text-[11px] text-slate-400">Includes taxes and service charge</p>
-                  </div>
-                  <span className="text-xl font-black text-slate-900">{formatCurrency(totalAmount)}</span>
-                </div>
-              </div>
+              {selectedService && pricingQuote?.pricing && <PriceBreakdown pricing={pricingQuote.pricing} serviceName={selectedService.name} className="mt-5" />}
+              {selectedService && !pricingQuote && !pricingError && <p className="mt-5 text-sm text-slate-500">Calculating booking total...</p>}
+              {pricingError && <p role="alert" className="mt-5 text-sm text-red-600">{pricingError}</p>}
               <div className="mt-5 flex flex-col gap-4 border-t border-slate-100 pt-5">
                 <Button
                   type="button"
@@ -597,6 +666,9 @@ export default function BookingServiceSelection() {
               key={`${locationId}-${selectedService?.id || ""}-${professionalId}`}
               professionalId={professionalId}
               professionalName={professionals.find((item) => item.id === professionalId)?.name}
+              timeZone={business.timeZone}
+              dateFormat={business.dateFormat}
+              timeFormat={business.timeFormat}
               initialAppointment={appointment}
               onBack={() => {
                 setDateTimeOpen(false);
@@ -659,10 +731,20 @@ export default function BookingServiceSelection() {
         {currentStep === 5 && (
           <PaymentSelect
             service={selectedService}
+            pricing={paymentSetup?.pricing ? {
+              ...paymentSetup,
+              paymentRequirement: paymentSetup.paymentRequirement,
+              remainingBalance: Math.max(0, Number(paymentSetup.pricing.totalAmount) - Number(paymentSetup.depositAmount)),
+            } : pricingQuote}
+            countryCode={business.countryCode}
+            currencyCode={business.currencyCode}
+            paymentInstructions={business.paymentInstructions}
             customerEmail={contact.email}
             paymentSetup={paymentSetup}
+            esewaConfigured={business.esewaConfigured}
             loading={actionLoading}
             error={flowError}
+            onEsewaPayment={startEsewaPayment}
             onBack={() => {
               setFlowError("");
               goToStep(4);
@@ -676,21 +758,26 @@ export default function BookingServiceSelection() {
         {currentStep === 6 && confirmation && (
           <section className="space-y-5">
             <div>
-              <h2 className="text-xl font-bold text-emerald-800">Appointment confirmed</h2>
+              <h2 className="text-xl font-bold text-emerald-800">{confirmation.booking?.status === "PENDING" ? "Booking request received" : "Appointment confirmed"}</h2>
               <p className="mt-1 text-sm text-slate-600">
-                {confirmation.emailSent
+                {confirmation.booking?.status === "PENDING"
+                  ? "Your request is waiting for the business to approve it."
+                  : confirmation.emailSent
                   ? `A confirmation email has been sent to ${contact.email}.`
-                  : confirmation.emailError || "Your appointment is confirmed, but the email could not be sent."}
+                  : confirmation.emailError || "Your appointment is confirmed. No confirmation email was sent."}
               </p>
             </div>
             <dl className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
               <div className="flex justify-between gap-4"><dt className="text-slate-500">Service</dt><dd className="text-right font-medium">{selectedService?.name}</dd></div>
-              <div className="flex justify-between gap-4"><dt className="text-slate-500">Date</dt><dd className="text-right font-medium">{appointment?.date}</dd></div>
+              <div className="flex justify-between gap-4"><dt className="text-slate-500">Date</dt><dd className="text-right font-medium">{formatBusinessDate(appointment?.date, business.dateFormat)}</dd></div>
               <div className="flex justify-between gap-4"><dt className="text-slate-500">Time</dt><dd className="text-right font-medium">{appointment?.time}</dd></div>
               <div className="flex justify-between gap-4"><dt className="text-slate-500">Professional</dt><dd className="text-right font-medium">{appointment?.professionalName || "To be assigned"}</dd></div>
               <div className="flex justify-between gap-4"><dt className="text-slate-500">Location</dt><dd className="text-right font-medium">{location?.name}</dd></div>
               <div className="flex justify-between gap-4"><dt className="text-slate-500">Booking reference</dt><dd className="text-right font-mono font-medium">{confirmation.booking?.id}</dd></div>
             </dl>
+            {getBookingPriceSummary(confirmation.booking) && (
+               <PriceBreakdown pricing={getBookingPriceSummary(confirmation.booking)} serviceName={selectedService?.name} />
+            )}
             {!confirmation.emailSent && <p role="alert" className="text-sm text-amber-800">Please contact the business if you need the confirmation email resent.</p>}
           </section>
         )}
