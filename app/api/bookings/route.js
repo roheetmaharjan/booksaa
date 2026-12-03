@@ -142,14 +142,63 @@ export async function POST(req) {
       return Response.json({ error: "One or more services not found for this business." }, { status: 404 });
     }
 
+    let existingBooking = null;
+    let existingGroupBookings = [];
+    if (body.addToBookingId) {
+      existingBooking = await prisma.bookings.findFirst({
+        where: { id: body.addToBookingId, service: { vendorId: vendor.id } },
+        select: {
+          id: true,
+          paymentGroupId: true,
+          status: true,
+          customerId: true,
+          customerName: true,
+          customerEmail: true,
+          customerPhone: true,
+          locationId: true,
+        },
+      });
+      if (!existingBooking) {
+        return Response.json({ error: "Appointment not found." }, { status: 404 });
+      }
+      if (!existingBooking.paymentGroupId || ["COMPLETED", "CANCELED", "PAYMENT_EXPIRED"].includes(existingBooking.status)) {
+        return Response.json({ error: "A service cannot be added to this appointment." }, { status: 409 });
+      }
+
+      existingGroupBookings = await prisma.bookings.findMany({
+        where: {
+          paymentGroupId: existingBooking.paymentGroupId,
+          service: { vendorId: vendor.id },
+        },
+        select: { serviceId: true, scheduledEnd: true },
+      });
+      if (existingGroupBookings.some((booking) => serviceIds.includes(booking.serviceId))) {
+        return Response.json({ error: "This service is already part of the appointment." }, { status: 409 });
+      }
+      if (existingBooking.locationId && services.some((service) => service.locationId !== existingBooking.locationId)) {
+        return Response.json({ error: "Services must be at the same location as the appointment." }, { status: 400 });
+      }
+      const lastScheduledEnd = existingGroupBookings
+        .map((booking) => booking.scheduledEnd)
+        .filter(Boolean)
+        .sort((left, right) => new Date(right) - new Date(left))[0];
+      if (lastScheduledEnd && requestedStartTime < new Date(lastScheduledEnd)) {
+        return Response.json({ error: "The added service must start after the appointment's existing services." }, { status: 400 });
+      }
+      if (body.customerId && body.customerId !== existingBooking.customerId) {
+        return Response.json({ error: "The appointment customer cannot be changed while adding a service." }, { status: 400 });
+      }
+    }
+
     // Customer resolution
-    const email = normalizeEmail(body.customerEmail);
-    const phone = normalizePhone(body.customerPhone);
+    const email = existingBooking?.customerEmail || normalizeEmail(body.customerEmail);
+    const phone = existingBooking?.customerPhone || normalizePhone(body.customerPhone);
     let customer = null;
 
-    if (body.customerId) {
+    const requestedCustomerId = existingBooking?.customerId || body.customerId;
+    if (requestedCustomerId) {
       customer = await prisma.customer.findFirst({
-        where: { id: body.customerId, vendorId: vendor.id },
+        where: { id: requestedCustomerId, vendorId: vendor.id },
       });
     }
 
@@ -171,15 +220,15 @@ export async function POST(req) {
       }
     }
 
-    const customerName = customer?.fullName || body.customerName || "Customer";
-    const customerEmail = customer?.email || email;
+    const customerName = existingBooking?.customerName || customer?.fullName || body.customerName || "Customer";
+    const customerEmail = existingBooking?.customerEmail || customer?.email || email;
 
     // Fetch professional details if any
     const professional = body.professionalId
       ? await prisma.professional.findFirst({ where: { id: body.professionalId, vendorId: vendor.id } })
       : null;
 
-    const paymentOption = body.paymentOption || "pay_later";
+    const paymentOption = existingBooking ? "pay_later" : body.paymentOption || "pay_later";
     const pricingChannel = ["collect_now_card", "send_link"].includes(paymentOption) ? "ONLINE" : "IN_PERSON";
     const pricingRules = await loadVendorPricingRules(prisma, vendor.id);
     const pricing = calculateBookingPricing({
@@ -212,7 +261,7 @@ export async function POST(req) {
     totalAmount = roundCurrencyAmount(pricing.totalAmount, vendorSettings.currencyCode);
 
     // Group ID to link these bookings
-    const paymentGroupId = Math.random().toString(36).substring(2, 10).toUpperCase();
+    const paymentGroupId = existingBooking?.paymentGroupId || Math.random().toString(36).substring(2, 10).toUpperCase();
 
     // Determine target booking status and payment status based on payment option chosen
     if (paymentOption === "collect_now_cash" && !vendorSettings.cashPaymentsEnabled) {
@@ -248,6 +297,10 @@ export async function POST(req) {
       // pay_later (standard when no prepayment is required)
       targetBookingStatus = "PENDING_PAYMENT";
       paymentMethod = "PAY_LATER";
+    }
+    if (existingBooking) {
+      targetBookingStatus = existingBooking.status;
+      paymentMethod = null;
     }
 
     // Sequential booking creation
@@ -289,7 +342,7 @@ export async function POST(req) {
           serviceId: svc.id,
           locationId: body.locationId || svc.locationId || null,
           professionalId: body.professionalId || null,
-          customerId: customer?.id || null,
+          customerId: existingBooking?.customerId || customer?.id || null,
           customerName,
           customerEmail,
           customerPhone: phone,
@@ -342,7 +395,7 @@ export async function POST(req) {
       };
     });
 
-    if (paymentOption === "send_link" && customerEmail) {
+    if (!existingBooking && paymentOption === "send_link" && customerEmail) {
       await sendPaymentLinkEmail(
         customerEmail,
         customerName,
@@ -351,7 +404,7 @@ export async function POST(req) {
         totalDepositRequired > 0 ? totalDepositRequired : totalAmount,
         vendorSettings.currencyCode,
       );
-    } else if (targetBookingStatus === "CONFIRMED" && customerEmail && vendorSettings.notifyBookingConfirmation) {
+    } else if (!existingBooking && targetBookingStatus === "CONFIRMED" && customerEmail && vendorSettings.notifyBookingConfirmation) {
       await sendBookingConfirmationEmail(customerEmail, customerName, bookingDetailsForEmail, vendorSettings.currencyCode);
     }
 

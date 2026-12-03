@@ -21,6 +21,7 @@ import { CustomerCreateFormContent } from "@/components/customers/CustomerCreate
 import { format, startOfDay, addMinutes, isAfter, isSameDay } from "date-fns";
 import { toast } from "sonner";
 import { formatVendorCurrency } from "@/lib/vendor-currency";
+import { getNextBookableDate, isBookableSlot } from "@/lib/booking-workspace";
 // ─── constants ──────────────────────────────────────────────────────────────
 
 const DEFAULT_DURATION = 30;
@@ -38,18 +39,6 @@ function toTimeString(date) {
 
 function combineDateAndTime(dateStr, timeStr) {
   return new Date(`${dateStr}T${timeStr}`);
-}
-
-function isBookableSlot(date) {
-  return isAfter(date, new Date());
-}
-
-function getNextBookableDate(base = new Date()) {
-  const next = new Date(base);
-  if (!isAfter(next, new Date())) next.setTime(addMinutes(new Date(), 5).getTime());
-  const rounded = Math.ceil(next.getMinutes() / 15) * 15;
-  next.setMinutes(rounded, 0, 0);
-  return next;
 }
 
 function getEmptyBooking(startDate, serviceDuration = DEFAULT_DURATION) {
@@ -136,7 +125,7 @@ function ServiceCard({ service, selected, onSelect, currencyCode }) {
 
 // ─── main component ───────────────────────────────────────────────────────────
 
-export default function NewAppointment({ open, onOpenChange, onBookingSuccess, initialStart, initialProfessionalId, professionals = [], services = [], initialCustomer }) {
+export default function NewAppointment({ open, onOpenChange, onBookingSuccess, initialStart, initialProfessionalId, professionals = [], services = [], initialCustomer, initialPaymentSettings, addToBookingId }) {
   const params = useParams();
   const [bookingForm, setBookingForm] = useState(() => getEmptyBooking());
   const [currencyCode, setCurrencyCode] = useState("USD");
@@ -164,6 +153,13 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
 
   useEffect(() => {
     let active = true;
+    if (!open) return undefined;
+    if (initialPaymentSettings) {
+      setCurrencyCode(initialPaymentSettings.currencyCode || "USD");
+      setPaymentSettings(initialPaymentSettings);
+      return undefined;
+    }
+
     const slug = params?.slug;
     const query = slug ? `?slug=${encodeURIComponent(slug)}` : "";
     fetch(`/api/businesses/settings${query}`, { cache: "no-store" })
@@ -181,7 +177,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
     return () => {
       active = false;
     };
-  }, [params?.slug]);
+  }, [initialPaymentSettings, open, params?.slug]);
 
   // initialize/reset the booking form whenever the dialog is opened for a new slot
   useEffect(() => {
@@ -200,14 +196,14 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
       customerEmail: initialCustomer?.email || "",
 
       professionalId: initialProfessionalId || professionals[0]?.id || "",
-      serviceIds: services[0] ? [services[0].id] : [],
+      serviceIds: !addToBookingId && services[0] ? [services[0].id] : [],
       date: toDateString(startDate),
       startTime: toTimeString(startDate),
       endTime: toTimeString(endDate),
     });
 
     setCustomerError("");
-  }, [open, initialStart, initialProfessionalId, initialCustomer, professionals, services]);
+  }, [open, initialStart, initialProfessionalId, initialCustomer, professionals, services, addToBookingId]);
 
   const servicesWithPaymentRules = services.map((service) => ({
     ...service,
@@ -216,10 +212,10 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
   const selectedServices = servicesWithPaymentRules.filter((service) => (bookingForm.serviceIds || []).includes(service.id));
   const selectedService = selectedServices[0] || null;
 
-  const minStartTime = isSameDay(combineDateAndTime(bookingForm.date, "00:00"), new Date()) ? toTimeString(getNextBookableDate()) : undefined;
+  const minStartTime = !addToBookingId && isSameDay(combineDateAndTime(bookingForm.date, "00:00"), new Date()) ? toTimeString(getNextBookableDate()) : undefined;
   const bookingTotals = calculateBookingTotals(selectedServices, { taxRate: DEFAULT_TAX_RATE, currencyCode });
 
-  const requiresUpfrontPayment = selectedServices.some((service) => service.prepaymentType !== "pay_later");
+  const requiresUpfrontPayment = !addToBookingId && selectedServices.some((service) => service.prepaymentType !== "pay_later");
   const requiredPaymentLabel = selectedServices.some((service) => service.prepaymentType === "full")
     ? "Required upfront payment"
     : "Required deposit";
@@ -233,8 +229,8 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
   }, []);
 
   useEffect(() => {
-    loadCustomers();
-  }, [loadCustomers]);
+    if (open) loadCustomers();
+  }, [loadCustomers, open]);
 
   const resetCreate = useCallback(() => {
     setCustomerForm({ fullName: "", phone: "", email: "" });
@@ -305,7 +301,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
       const scheduledAt = combineDateAndTime(bookingForm.date, bookingForm.startTime);
       const scheduledEnd = combineDateAndTime(bookingForm.date, bookingForm.endTime);
 
-      if (!isAfter(scheduledAt, new Date())) {
+      if (!addToBookingId && !isBookableSlot(scheduledAt)) {
         toast.error("Appointments can only be booked for a future date and time.");
         return;
       }
@@ -325,6 +321,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ...bookingForm,
+            ...(addToBookingId ? { addToBookingId } : {}),
             serviceId: bookingForm.serviceIds?.[0] || "",
             serviceIds: bookingForm.serviceIds || [],
             paymentOption,
@@ -337,7 +334,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
           toast.error(data.error || "Unable to book appointment");
           return;
         }
-        toast.success("Appointment booked");
+        toast.success(addToBookingId ? "Service added to appointment" : "Appointment booked");
         setDepositReviewOpen(false);
         // Give the parent the newly created booking(s) so pages that display
         // appointments can refresh and focus the new appointment immediately.
@@ -350,7 +347,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
         setSubmittingBooking(false);
       }
     },
-    [bookingForm, onBookingSuccess],
+    [addToBookingId, bookingForm, onBookingSuccess],
   );
 
   // gate the real submit handler behind compulsory customer validation
@@ -413,7 +410,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
             <div className="flex items-center gap-3">
               {newCustomerOpen && <Button type="button" variant="ghost" size="icon" className="-ml-2 size-8" onClick={() => setNewCustomerOpen(false)} aria-label="Back to appointment"><ArrowLeft className="size-4" /></Button>}
               <div>
-                <DialogTitle className="font-semibold text-slate-900">{newCustomerOpen ? "Add customer" : "New appointment"}</DialogTitle>
+                <DialogTitle className="font-semibold text-slate-900">{newCustomerOpen ? "Add customer" : addToBookingId ? "Add service" : "New appointment"}</DialogTitle>
                 {newCustomerOpen && <DialogDescription className="mt-1">Create a customer, then continue booking this appointment.</DialogDescription>}
               </div>
             </div>
@@ -441,6 +438,9 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
                   <div className="flex-1">
                     <Label className="text-xs text-slate-600">Customer</Label>
 
+                    {addToBookingId ? (
+                      <Input value={bookingForm.customerName} readOnly disabled className="mt-1" />
+                    ) : (
                     <Popover open={customerOpen} onOpenChange={setCustomerOpen}>
                       <PopoverTrigger asChild>
                         <Button type="button" variant="outline" role="combobox" aria-expanded={customerOpen} className="w-full justify-between font-normal">
@@ -487,11 +487,10 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
                         </Command>
                       </PopoverContent>
                     </Popover>
+                    )}
                     {customerError && <p className="mt-1 text-xs text-red-500">{customerError}</p>}
                   </div>
-                  <Button type="button" onClick={handleNewCustomerClick}>
-                    + New Customer
-                  </Button>
+                  {!addToBookingId && <Button type="button" onClick={handleNewCustomerClick}>+ New Customer</Button>}
                 </div>
               </section>
               <div className="grid grid-cols-2 items-stretch divide-slate-100 border-t gap-4 pt-4 mt-4 h-full">
@@ -575,7 +574,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
                 Cancel
               </Button>
               <Button type="submit" disabled={submittingBooking}>
-                {submittingBooking ? "Booking…" : requiresUpfrontPayment ? "Continue to payment" : "Confirm booking"}
+                {submittingBooking ? (addToBookingId ? "Adding…" : "Booking…") : addToBookingId ? "Add service" : requiresUpfrontPayment ? "Continue to payment" : "Confirm booking"}
               </Button>
             </DialogFooter>
           </form>
