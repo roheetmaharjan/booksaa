@@ -512,8 +512,11 @@ export default function BookingServiceSelection() {
         </div>
 
         <Dialog open={dateTimeOpen} onOpenChange={setDateTimeOpen}>
-          <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
-            <DialogHeader><DialogTitle>Choose your appointment time</DialogTitle></DialogHeader>
+          <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Select a Date &amp; Time</DialogTitle>
+              <p className="mt-1 text-sm text-slate-500">Choose an available appointment slot.</p>
+            </DialogHeader>
             <DateTimeSelect
               slug={slug}
               locationId={locationId}

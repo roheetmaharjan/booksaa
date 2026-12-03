@@ -33,7 +33,8 @@ function isPublicPath(pathname) {
     pathname.startsWith("/features") ||
     pathname.startsWith("/industries") ||
     pathname.startsWith("/api/auth") ||
-    pathname.startsWith("/api/public")
+    pathname.startsWith("/api/public") ||
+    pathname === "/api/location-search"
   );
 }
 
