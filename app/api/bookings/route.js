@@ -4,6 +4,7 @@ import { createCustomerCode, findCustomerDuplicates, getCurrentVendorOrThrow, no
 import { getVendorSettings, zonedDateTimeToDate } from "@/lib/business-settings";
 import { getEffectivePaymentRequirement, getRequiredDeposit } from "@/lib/public-booking";
 import { roundCurrencyAmount } from "@/lib/booking-deposit";
+import { calculateBookingPricing, createBookingPricingSnapshots, getBookingPricingFields, getBookingPricingLine, loadVendorPricingRules } from "@/lib/booking-pricing";
 import { sendPaymentLinkEmail, sendBookingConfirmationEmail } from "@/lib/emails/sendBookingEmails";
 import { BookingStatus } from "@/constants/enums";
 
@@ -83,6 +84,8 @@ export async function GET(req) {
       include: {
         service: true,
         customer: true,
+        chargeSnapshots: true,
+        taxSnapshots: true,
         payments: {
           orderBy: { createdAt: "asc" },
         },
@@ -132,6 +135,7 @@ export async function POST(req) {
         id: { in: serviceIds },
         vendorId: vendor.id,
       },
+      include: { chargeOverrides: true, taxOverrides: true },
     });
 
     if (services.length !== serviceIds.length) {
@@ -175,11 +179,22 @@ export async function POST(req) {
       ? await prisma.professional.findFirst({ where: { id: body.professionalId, vendorId: vendor.id } })
       : null;
 
-    // Calculate pricing and payment requirements
+    const paymentOption = body.paymentOption || "pay_later";
+    const pricingChannel = ["collect_now_card", "send_link"].includes(paymentOption) ? "ONLINE" : "IN_PERSON";
+    const pricingRules = await loadVendorPricingRules(prisma, vendor.id);
+    const pricing = calculateBookingPricing({
+      services,
+      ...pricingRules,
+      currencyCode: vendorSettings.currencyCode,
+      paymentChannel: pricingChannel,
+    });
+
+    // Calculate the payment requirement from each final service total.
     let totalAmount = 0;
     let totalDepositRequired = 0;
     const servicesPaymentInfo = services.map((svc) => {
-      const price = roundCurrencyAmount(svc.price, vendorSettings.currencyCode);
+      const pricingLine = getBookingPricingLine(pricing, svc.id);
+      const price = roundCurrencyAmount(pricingLine.totalAmount, vendorSettings.currencyCode);
       const bookingService = { ...svc, price };
       const paymentRequirement = getEffectivePaymentRequirement(bookingService, vendorSettings);
       const deposit = getRequiredDeposit(bookingService, vendorSettings);
@@ -190,15 +205,16 @@ export async function POST(req) {
         price,
         depositRequired: deposit,
         paymentRequirement,
+        pricingLine,
       };
     });
     totalDepositRequired = roundCurrencyAmount(totalDepositRequired, vendorSettings.currencyCode);
+    totalAmount = roundCurrencyAmount(pricing.totalAmount, vendorSettings.currencyCode);
 
     // Group ID to link these bookings
     const paymentGroupId = Math.random().toString(36).substring(2, 10).toUpperCase();
 
     // Determine target booking status and payment status based on payment option chosen
-    const paymentOption = body.paymentOption || "pay_later"; // options: collect_now_cash, collect_now_card, send_link, pay_at_business, pay_later
     if (paymentOption === "collect_now_cash" && !vendorSettings.cashPaymentsEnabled) {
       return Response.json({ error: "Cash payments are disabled for this business." }, { status: 400 });
     }
@@ -261,8 +277,9 @@ export async function POST(req) {
       const startTimeStr = formatTimeInTimeZone(currentStartTime, vendorSettings.timeZone);
       const endTimeStr = formatTimeInTimeZone(scheduledEnd, vendorSettings.timeZone);
 
-      const booking = await prisma.bookings.create({
-        data: {
+      const booking = await prisma.$transaction(async (transaction) => {
+        const created = await transaction.bookings.create({
+          data: {
           date: currentStartTime,
           scheduledAt: currentStartTime,
           scheduledEnd: scheduledEnd,
@@ -281,6 +298,7 @@ export async function POST(req) {
           paymentRequirement: servicePaymentInfo.paymentRequirement,
           paymentAmount: servicePaymentInfo.price,
           depositAmount: servicePaymentInfo.depositRequired,
+          ...getBookingPricingFields(pricing, servicePaymentInfo.pricingLine),
           paymentStatus: svcPaymentStatus,
           paidAmount: svcPaidAmount,
           remainingBalance: svcRemainingBalance,
@@ -296,7 +314,10 @@ export async function POST(req) {
               status: "PAID",
             },
           } : undefined,
-        },
+          },
+        });
+        await createBookingPricingSnapshots(transaction, created.id, servicePaymentInfo.pricingLine);
+        return created;
       });
 
       createdBookings.push(booking);
@@ -306,13 +327,20 @@ export async function POST(req) {
     }
 
     // Handle notifications / emails
-    const bookingDetailsForEmail = createdBookings.map((b, idx) => ({
-      serviceName: services[idx].name,
-      professionalName: professional?.name || "Staff Member",
-      scheduledAt: b.scheduledAt,
-      startTime: b.startTime,
-      price: b.paymentAmount,
-    }));
+    const bookingDetailsForEmail = createdBookings.map((booking) => {
+      const line = servicesPaymentInfo.find((item) => item.serviceId === booking.serviceId)?.pricingLine;
+      return {
+        serviceName: services.find((service) => service.id === booking.serviceId)?.name,
+        professionalName: professional?.name || "Staff Member",
+        scheduledAt: booking.scheduledAt,
+        startTime: booking.startTime,
+        price: booking.paymentAmount,
+        pricingBreakdown: {
+          chargeSnapshots: line?.chargeSnapshots || [],
+          taxSnapshots: line?.taxSnapshots || [],
+        },
+      };
+    });
 
     if (paymentOption === "send_link" && customerEmail) {
       await sendPaymentLinkEmail(
@@ -320,10 +348,11 @@ export async function POST(req) {
         customerName,
         bookingDetailsForEmail,
         paymentLink,
-        totalDepositRequired > 0 ? totalDepositRequired : totalAmount
+        totalDepositRequired > 0 ? totalDepositRequired : totalAmount,
+        vendorSettings.currencyCode,
       );
     } else if (targetBookingStatus === "CONFIRMED" && customerEmail && vendorSettings.notifyBookingConfirmation) {
-      await sendBookingConfirmationEmail(customerEmail, customerName, bookingDetailsForEmail);
+      await sendBookingConfirmationEmail(customerEmail, customerName, bookingDetailsForEmail, vendorSettings.currencyCode);
     }
 
     return Response.json({

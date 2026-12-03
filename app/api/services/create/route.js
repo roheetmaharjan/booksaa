@@ -18,6 +18,9 @@ export async function POST(req) {
       depositType: requestedDepositType,
       depositValue: requestedDepositValue,
       allowPayAtBusiness: requestedAllowPayAtBusiness,
+      pricingMode: requestedPricingMode = "GLOBAL",
+      chargeIds = [],
+      taxIds = [],
     } = await req.json();
 
     // Validate required fields
@@ -72,6 +75,25 @@ export async function POST(req) {
     }
 
     const vendorSettings = await getVendorSettings(vendorId);
+    if (!["GLOBAL", "CUSTOM", "NONE"].includes(requestedPricingMode)) {
+      return NextResponse.json({ error: "Select a valid service pricing mode." }, { status: 400 });
+    }
+    if (requestedPricingMode === "NONE" && !vendorSettings.allowServicePricingOptOut) {
+      return NextResponse.json({ error: "This business does not allow services to opt out of charges and taxes." }, { status: 400 });
+    }
+    if (requestedPricingMode === "CUSTOM") {
+      if (!Array.isArray(chargeIds) || !Array.isArray(taxIds) || (!chargeIds.length && !taxIds.length)) {
+        return NextResponse.json({ error: "Choose at least one custom charge or tax." }, { status: 400 });
+      }
+      const [charges, taxes] = await Promise.all([
+        prisma.vendorServiceCharge.findMany({ where: { id: { in: chargeIds }, vendorId }, select: { id: true } }),
+        prisma.vendorTax.findMany({ where: { id: { in: taxIds }, vendorId }, select: { id: true } }),
+      ]);
+      if (chargeIds.length !== new Set(chargeIds).size || taxIds.length !== new Set(taxIds).size
+        || charges.length !== chargeIds.length || taxes.length !== taxIds.length) {
+        return NextResponse.json({ error: "One or more selected pricing rules do not belong to this business." }, { status: 400 });
+      }
+    }
     const prepaymentType = requestedPrepaymentType ?? vendorSettings.defaultPrepaymentType;
     const depositType = prepaymentType === "deposit"
       ? requestedDepositType || "percentage"
@@ -100,6 +122,11 @@ export async function POST(req) {
         duration: parseFloat(duration),
         vendorId,
         locationId,
+        pricingMode: requestedPricingMode,
+        ...(requestedPricingMode === "CUSTOM" ? {
+          chargeOverrides: { create: chargeIds.map((chargeId) => ({ chargeId })) },
+          taxOverrides: { create: taxIds.map((taxId) => ({ taxId })) },
+        } : {}),
         ...paymentConfiguration,
       },
     });

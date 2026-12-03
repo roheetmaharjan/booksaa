@@ -6,6 +6,7 @@ import { loadStripe } from "@stripe/stripe-js";
 
 import { Button } from "@/components/ui/button";
 import { formatVendorCurrency } from "@/lib/vendor-currency";
+import PriceBreakdown from "@/components/public_booking/PriceBreakdown";
 
 const stripePromises = new Map();
 
@@ -81,6 +82,8 @@ export default function PaymentSelect({
   service,
   countryCode,
   currencyCode = "USD",
+  pricing,
+  pricingError,
   paymentInstructions,
   customerEmail,
   paymentSetup,
@@ -94,6 +97,9 @@ export default function PaymentSelect({
   onBack,
 }) {
   const requiresDeposit = service?.prepaymentType === "full" || service?.prepaymentType === "deposit";
+  const pricingDetails = pricing?.pricing;
+  const depositAmount = paymentSetup?.depositAmount ?? pricing?.depositAmount;
+  const remainingBalance = pricing?.remainingBalance;
   const [esewaLoading, setEsewaLoading] = useState(false);
   const [esewaError, setEsewaError] = useState("");
 
@@ -131,10 +137,14 @@ export default function PaymentSelect({
         <p className="mt-1 text-sm text-slate-500">{customerEmail}</p>
       </div>
 
+      {pricingDetails && <PriceBreakdown pricing={pricingDetails} serviceName={service?.name} />}
+      {!pricingDetails && pricingError && <p role="alert" className="text-sm text-red-600">{pricingError}</p>}
+
       {requiresDeposit ? (
         countryCode === "NP" ? (
           esewaConfigured ? (
             <>
+              {Number.isFinite(Number(depositAmount)) && <p className="text-sm text-slate-600">Due now: <strong>{formatVendorCurrency(depositAmount, currencyCode)}</strong>{Number(remainingBalance) > 0 && <> · Remaining after payment: <strong>{formatVendorCurrency(remainingBalance, currencyCode)}</strong></>}</p>}
               {(esewaError || error) && <p role="alert" className="text-sm text-red-600">{esewaError || error}</p>}
               <Button type="button" className="w-full" disabled={loading || esewaLoading} onClick={startEsewaPayment}>
                 {esewaLoading ? "Connecting to eSewa..." : "Pay with eSewa"}
@@ -170,7 +180,7 @@ export default function PaymentSelect({
       ) : (
         <>
           <div className="rounded-md border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
-            No deposit is required. You can confirm now and pay for the service at the business.
+            No deposit is required. You can confirm now and pay {pricingDetails ? formatVendorCurrency(pricingDetails.totalAmount, currencyCode) : "the total"} at the business.
           </div>
           {paymentInstructions && <p className="rounded-md border border-slate-200 bg-white p-4 text-sm text-slate-600">{paymentInstructions}</p>}
           {error && <p role="alert" className="text-sm text-red-600">{error}</p>}

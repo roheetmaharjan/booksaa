@@ -9,11 +9,7 @@ import { Loader2 } from "lucide-react";
 import { SettingSwitch } from "@/components/settings/BusinessSettingsForm";
 
 const notificationFields = [
-  "notifyNewBooking",
   "notifyBookingConfirmation",
-  "notifyBookingCancellation",
-  "notifyBookingReminder",
-  "notifyPaymentConfirmation",
 ];
 
 export default function Notifications({ slug }) {
@@ -86,14 +82,10 @@ export default function Notifications({ slug }) {
       <Card>
         <CardHeader>
           <CardTitle>Notification preferences</CardTitle>
-          <CardDescription>Control supported email notifications. Reminder, cancellation, and payment confirmation delivery are not currently implemented.</CardDescription>
+          <CardDescription>Control email notifications currently supported by the booking system.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <SettingSwitch id="notifyNewBooking" label="New booking notifications" description="Preference saved; business-side new booking alerts are not currently available." checked={values.notifyNewBooking} onCheckedChange={(value) => setValues((current) => ({ ...current, notifyNewBooking: value }))} />
           <SettingSwitch id="notifyBookingConfirmation" label="Booking confirmation" description="Send customers an email for confirmed bookings." checked={values.notifyBookingConfirmation} onCheckedChange={(value) => setValues((current) => ({ ...current, notifyBookingConfirmation: value }))} />
-          <SettingSwitch id="notifyBookingCancellation" label="Booking cancellation" description="Preference saved; cancellation email delivery is not currently available." checked={values.notifyBookingCancellation} onCheckedChange={(value) => setValues((current) => ({ ...current, notifyBookingCancellation: value }))} />
-          <SettingSwitch id="notifyBookingReminder" label="Booking reminders" description="Preference saved; reminder delivery is not currently available." checked={values.notifyBookingReminder} onCheckedChange={(value) => setValues((current) => ({ ...current, notifyBookingReminder: value }))} />
-          <SettingSwitch id="notifyPaymentConfirmation" label="Payment confirmation" description="Preference saved; payment confirmation email delivery is not currently available." checked={values.notifyPaymentConfirmation} onCheckedChange={(value) => setValues((current) => ({ ...current, notifyPaymentConfirmation: value }))} />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" disabled={!dirty || saving} onClick={() => setValues(savedValues)}>Discard</Button>
             <Button type="submit" disabled={!dirty || saving}>{saving && <Loader2 className="mr-2 size-4 animate-spin" />}{saving ? "Saving..." : "Save changes"}</Button>

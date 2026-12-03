@@ -97,6 +97,7 @@ export default function ServiceList({ vendorId, locationId, canManage = false })
                 vendorId={vendorId}
                 locations={locations}
                 locationId={locationId || vendor.selectedLocationId}
+                slug={vendor.slug}
                 onAdded={async () => {
                   const updatedVendor = await fetch(locationId ? `${process.env.NEXT_PUBLIC_API_URL}/api/businesses/${vendorId}?locationId=${locationId}` : `${process.env.NEXT_PUBLIC_API_URL}/api/businesses/${vendorId}`).then((r) => r.json());
                   setVendorDetail(updatedVendor);
@@ -175,6 +176,7 @@ export default function ServiceList({ vendorId, locationId, canManage = false })
               vendorId={vendorId}
               locations={locations}
               locationId={locationId || vendor.selectedLocationId}
+              slug={vendor.slug}
               service={selectedService}
               onEdited={async () => {
                 const updatedVendor = await fetch(locationId ? `${process.env.NEXT_PUBLIC_API_URL}/api/businesses/${vendorId}?locationId=${locationId}` : `${process.env.NEXT_PUBLIC_API_URL}/api/businesses/${vendorId}`).then((r) => r.json());

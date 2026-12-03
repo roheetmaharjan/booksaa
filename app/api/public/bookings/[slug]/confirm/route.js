@@ -9,6 +9,7 @@ import { getGuestBookingSelection, getRequiredDeposit, getEffectivePaymentRequir
 import { DEFAULT_VENDOR_SETTINGS, getZonedDayBounds, isBookingWithinWindow } from "@/lib/business-settings";
 import { roundCurrencyAmount, toMinorCurrencyUnits } from "@/lib/booking-deposit";
 import { ESEWA_SANDBOX_STATUS_URL, verifyEsewaResponse } from "@/lib/esewa";
+import { calculateBookingPricing, createBookingPricingSnapshots, getBookingPricingFields, getBookingPricingLine, loadVendorPricingRules } from "@/lib/booking-pricing";
 
 function getMinutes(value) {
   const [hours, minutes] = value.split(":").map(Number);
@@ -43,6 +44,15 @@ function amountInMinorUnits(value) {
   return toMinorCurrencyUnits(amount, "NPR");
 }
 
+function getSavedPriceBreakdown(booking) {
+  return {
+    serviceAmount: Number(booking.pricingServiceAmount ?? booking.service?.price ?? 0),
+    chargeSnapshots: booking.chargeSnapshots || [],
+    taxSnapshots: booking.taxSnapshots || [],
+    totalAmount: Number(booking.paymentAmount || 0),
+  };
+}
+
 async function confirmEsewaPayment(slug, encodedResponse, requestedTransactionUuid) {
   const unverifiedResponse = encodedResponse ? getEsewaResponsePayload(encodedResponse) : null;
   const transactionUuid = unverifiedResponse?.transaction_uuid || requestedTransactionUuid;
@@ -51,7 +61,7 @@ async function confirmEsewaPayment(slug, encodedResponse, requestedTransactionUu
   }
   const booking = await prisma.bookings.findUnique({
     where: { esewaTransactionUuid: transactionUuid },
-    include: { service: true, professional: true, location: true },
+    include: { service: true, professional: true, location: true, chargeSnapshots: true, taxSnapshots: true },
   });
   if (!booking) {
     throw apiError("The eSewa payment booking was not found.", 404);
@@ -139,7 +149,7 @@ async function confirmEsewaPayment(slug, encodedResponse, requestedTransactionUu
   const { confirmedBooking, newlyPaid, bookingConflict } = await prisma.$transaction(async (transaction) => {
     const currentBooking = await transaction.bookings.findUnique({
       where: { id: booking.id },
-      include: { service: true, professional: true, location: true },
+      include: { service: true, professional: true, location: true, chargeSnapshots: true, taxSnapshots: true },
     });
     if (!currentBooking) throw apiError("The eSewa payment booking was not found.", 404);
     if (currentBooking.esewaReferenceId || currentBooking.paymentStatus === "PAID" || currentBooking.paymentStatus === "PARTIALLY_PAID") {
@@ -195,7 +205,7 @@ async function confirmEsewaPayment(slug, encodedResponse, requestedTransactionUu
         paymentLinkExpiresAt: null,
         esewaReferenceId: transactionStatus.ref_id || response?.transaction_code || null,
       },
-      include: { service: true, professional: true, location: true },
+      include: { service: true, professional: true, location: true, chargeSnapshots: true, taxSnapshots: true },
     });
     await transaction.payment.create({
       data: {
@@ -226,6 +236,9 @@ async function confirmEsewaPayment(slug, encodedResponse, requestedTransactionUu
         date: new Intl.DateTimeFormat("en-CA", { timeZone: settings.timeZone }).format(confirmedBooking.scheduledAt),
         time: confirmedBooking.startTime,
         paidAmount,
+        remainingBalance: confirmedBooking.remainingBalance,
+        currencyCode: settings.currencyCode,
+        pricingBreakdown: getSavedPriceBreakdown(confirmedBooking),
       });
       emailSent = true;
     } catch (error) {
@@ -296,16 +309,32 @@ export async function POST(request, { params }) {
 
     const service = await prisma.service.findFirst({
       where: { id: selection.serviceId, vendorId: vendor.id, locationId: selection.locationId },
+      include: { chargeOverrides: true, taxOverrides: true },
     });
     if (!service) {
       return NextResponse.json({ success: false, message: "The selected service is no longer available." }, { status: 404 });
     }
 
-    let paymentAmount = roundCurrencyAmount(Number(service.price), settings.currencyCode);
-    let paymentRequirement = getEffectivePaymentRequirement({ ...service, price: paymentAmount }, settings);
-    let deposit = getRequiredDeposit({ ...service, price: paymentAmount }, settings);
-    if (!Number.isFinite(paymentAmount) || paymentAmount < 0 || !Number.isFinite(deposit) || deposit < 0) {
-      return NextResponse.json({ success: false, message: "The service payment requirement is invalid." }, { status: 400 });
+    let pricing;
+    let pricingLine;
+    let paymentAmount = 0;
+    let paymentRequirement = "pay_later";
+    let deposit = 0;
+    if (!body.paymentIntentId) {
+      const pricingRules = await loadVendorPricingRules(prisma, vendor.id);
+      pricing = calculateBookingPricing({
+        services: [service],
+        ...pricingRules,
+        currencyCode: settings.currencyCode,
+        paymentChannel: "IN_PERSON",
+      });
+      pricingLine = getBookingPricingLine(pricing, service.id);
+      paymentAmount = roundCurrencyAmount(pricingLine.totalAmount, settings.currencyCode);
+      paymentRequirement = getEffectivePaymentRequirement({ ...service, price: paymentAmount }, settings);
+      deposit = getRequiredDeposit({ ...service, price: paymentAmount }, settings);
+      if (!Number.isFinite(paymentAmount) || paymentAmount < 0 || !Number.isFinite(deposit) || deposit < 0) {
+        return NextResponse.json({ success: false, message: "The service payment requirement is invalid." }, { status: 400 });
+      }
     }
 
     let stripePaymentIntentId = null;
@@ -316,14 +345,17 @@ export async function POST(request, { params }) {
       stripeClient = new Stripe(vendor.stripeSecretKey, { apiVersion: "2023-10-16" });
       const paymentIntent = await stripeClient.paymentIntents.retrieve(body.paymentIntentId);
       const metadata = paymentIntent.metadata || {};
-      const expectedCurrencyCode = metadata.currencyCode || settings.currencyCode;
+      const quote = await prisma.bookingPricingQuote.findFirst({
+        where: { stripePaymentIntentId: paymentIntent.id, vendorId: vendor.id, serviceId: service.id },
+      });
+      if (!quote) {
+        return NextResponse.json({ success: false, message: "The saved booking price could not be verified. Please restart checkout." }, { status: 409 });
+      }
+      const expectedCurrencyCode = quote.currencyCode;
       const expectedCurrency = expectedCurrencyCode.toLowerCase();
-      const hasPaymentSnapshot = metadata.paymentAmount !== undefined
-        && metadata.depositAmount !== undefined
-        && metadata.paymentRequirement !== undefined;
-      const snapshotPaymentAmount = hasPaymentSnapshot ? Number(metadata.paymentAmount) : paymentAmount;
-      const snapshotDeposit = hasPaymentSnapshot ? Number(metadata.depositAmount) : deposit;
-      const snapshotRequirement = hasPaymentSnapshot ? metadata.paymentRequirement : paymentRequirement;
+      const snapshotPaymentAmount = Number(quote.paymentAmount);
+      const snapshotDeposit = Number(quote.depositAmount);
+      const snapshotRequirement = quote.paymentRequirement;
       const validSnapshot = Number.isFinite(snapshotPaymentAmount)
         && snapshotPaymentAmount >= 0
         && Number.isFinite(snapshotDeposit)
@@ -335,6 +367,7 @@ export async function POST(request, { params }) {
         paymentIntent.status === "succeeded" &&
         paymentIntent.currency === expectedCurrency &&
         paymentIntent.amount === toMinorCurrencyUnits(snapshotDeposit, expectedCurrencyCode) &&
+        metadata.pricingFingerprint === quote.pricingFingerprint &&
         metadata.guestBooking === "true" &&
         metadata.vendorId === vendor.id &&
         metadata.serviceId === service.id &&
@@ -342,7 +375,13 @@ export async function POST(request, { params }) {
         metadata.professionalId === (selection.professionalId || "") &&
         metadata.date === selection.date &&
         metadata.startTime === selection.startTime &&
-        metadata.verificationId === hashVerificationToken(body.verifiedEmailToken);
+        metadata.verificationId === hashVerificationToken(body.verifiedEmailToken) &&
+        quote.verificationId === hashVerificationToken(body.verifiedEmailToken) &&
+        quote.customerEmail === email &&
+        quote.locationId === selection.locationId &&
+        quote.professionalId === (selection.professionalId || null) &&
+        quote.startTime === selection.startTime &&
+        quote.scheduledAt.getTime() === selection.scheduledAt.getTime();
 
       if (!paymentMatches) {
         return NextResponse.json({ success: false, message: "The deposit payment could not be verified." }, { status: 400 });
@@ -350,7 +389,7 @@ export async function POST(request, { params }) {
 
       const existingPaymentBooking = await prisma.bookings.findFirst({
         where: { stripePaymentIntentId: paymentIntent.id },
-        include: { service: true, professional: true, location: true },
+        include: { service: true, professional: true, location: true, chargeSnapshots: true, taxSnapshots: true },
       });
       if (existingPaymentBooking) {
         let emailSent = false;
@@ -367,6 +406,9 @@ export async function POST(request, { params }) {
               date: selection.date,
               time: existingPaymentBooking.startTime,
               paidAmount: existingPaymentBooking.paidAmount,
+              remainingBalance: existingPaymentBooking.remainingBalance,
+              currencyCode: existingPaymentBooking.pricingCurrencyCode || settings.currencyCode,
+              pricingBreakdown: getSavedPriceBreakdown(existingPaymentBooking),
             });
             emailSent = true;
           } catch (error) {
@@ -380,6 +422,8 @@ export async function POST(request, { params }) {
       paymentAmount = roundCurrencyAmount(snapshotPaymentAmount, expectedCurrencyCode);
       deposit = roundCurrencyAmount(snapshotDeposit, expectedCurrencyCode);
       paymentRequirement = snapshotRequirement;
+      pricingLine = quote.pricingSnapshot;
+      pricing = { currencyCode: quote.currencyCode, paymentChannel: quote.pricingChannel };
       paymentIntentToRefund = paymentIntent.id;
       stripePaymentIntentId = paymentIntent.id;
     } else if (deposit > 0) {
@@ -457,6 +501,7 @@ export async function POST(request, { params }) {
           stripePaymentIntentId,
           status: { notIn: ["CANCELED", "PAYMENT_EXPIRED"] },
         },
+        include: { service: true, chargeSnapshots: true, taxSnapshots: true },
       });
       if (previousBooking) return { booking: previousBooking, alreadyConfirmed: true };
 
@@ -520,6 +565,7 @@ export async function POST(request, { params }) {
           paymentRequirement: paymentRequirement || "pay_later",
           paymentAmount,
           depositAmount: deposit,
+          ...getBookingPricingFields(pricing, pricingLine),
           paymentStatus: paidAmount >= paymentAmount ? "PAID" : paidAmount > 0 ? "PARTIALLY_PAID" : "UNPAID",
           paidAmount,
           remainingBalance: Math.max(0, paymentAmount - paidAmount),
@@ -537,7 +583,18 @@ export async function POST(request, { params }) {
             : undefined,
         },
       });
-      return { booking, alreadyConfirmed: false };
+      await createBookingPricingSnapshots(transaction, booking.id, pricingLine);
+      if (stripePaymentIntentId) {
+        await transaction.bookingPricingQuote.update({
+          where: { stripePaymentIntentId },
+          data: { bookingId: booking.id },
+        });
+      }
+      const savedBooking = await transaction.bookings.findUnique({
+        where: { id: booking.id },
+        include: { service: true, chargeSnapshots: true, taxSnapshots: true },
+      });
+      return { booking: savedBooking, alreadyConfirmed: false };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     let emailSent = !settings.notifyBookingConfirmation;
@@ -556,6 +613,14 @@ export async function POST(request, { params }) {
         date: selection.date,
         time: selection.time,
         paidAmount: deposit,
+        remainingBalance: Math.max(0, paymentAmount - deposit),
+        currencyCode: settings.currencyCode,
+        pricingBreakdown: {
+          serviceAmount: pricingLine.serviceAmount,
+          chargeSnapshots: pricingLine.chargeSnapshots,
+          taxSnapshots: pricingLine.taxSnapshots,
+          totalAmount: paymentAmount,
+        },
       });
     } catch (error) {
       emailSent = false;

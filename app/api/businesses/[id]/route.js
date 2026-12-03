@@ -31,6 +31,8 @@ export async function GET(req, { params }) {
         category: true,
         services: {
           include: {
+            chargeOverrides: true,
+            taxOverrides: true,
             location: {
               select: { id: true, name: true, address: true, isDefault: true },
             },

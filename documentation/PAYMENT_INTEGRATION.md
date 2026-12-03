@@ -7,6 +7,10 @@ cash/card collection from the staff checkout board.
 Platform subscription billing is separate from booking payments. Do not use
 platform billing credentials in a vendor's booking payment settings.
 
+Vendor service charges, taxes, booking price snapshots, and staff refunds are
+documented in
+[`vendor_pricing_and_refunds.md`](./vendor_pricing_and_refunds.md).
+
 ## Supported payment methods
 
 | Business country | Online booking provider | Currency requirement |
@@ -63,6 +67,10 @@ npx prisma migrate deploy
 # Regenerate the Prisma Client after schema changes
 npx prisma generate
 ```
+
+The vendor pricing/refund schema is deployed by
+`prisma/migrations/20261203115000_vendor_pricing_refunds/migration.sql`. See the
+pricing guide for the new records and behavior.
 
 On Windows, a running Next.js process can lock Prisma's query-engine DLL and
 prevent regeneration. Stop the Booksaa development server normally, then rerun

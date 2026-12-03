@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
 import { prisma } from "@/lib/prisma";
@@ -7,6 +7,7 @@ import { getEffectivePaymentRequirement, getGuestBookingSelection, getRequiredDe
 import { DEFAULT_VENDOR_SETTINGS, getZonedDayBounds, isBookingWithinWindow } from "@/lib/business-settings";
 import { roundCurrencyAmount, toMinorCurrencyUnits } from "@/lib/booking-deposit";
 import { buildEsewaPaymentFields, ESEWA_SANDBOX_PAYMENT_URL } from "@/lib/esewa";
+import { calculateBookingPricing, createBookingPricingSnapshots, getBookingPricingFields, getBookingPricingLine, loadVendorPricingRules } from "@/lib/booking-pricing";
 
 export async function POST(request, { params }) {
   try {
@@ -60,12 +61,21 @@ export async function POST(request, { params }) {
 
     const service = await prisma.service.findFirst({
       where: { id: selection.serviceId, vendorId: vendor.id, locationId: selection.locationId },
+      include: { chargeOverrides: true, taxOverrides: true },
     });
     if (!service) {
       return NextResponse.json({ success: false, message: "The selected service is no longer available." }, { status: 404 });
     }
 
-    const paymentAmount = roundCurrencyAmount(service.price, settings.currencyCode);
+    const pricingRules = await loadVendorPricingRules(prisma, vendor.id);
+    const pricing = calculateBookingPricing({
+      services: [service],
+      ...pricingRules,
+      currencyCode: settings.currencyCode,
+      paymentChannel: "ONLINE",
+    });
+    const pricingLine = getBookingPricingLine(pricing, service.id);
+    const paymentAmount = roundCurrencyAmount(pricingLine.totalAmount, settings.currencyCode);
     const bookingService = { ...service, price: paymentAmount };
     const paymentRequirement = getEffectivePaymentRequirement(bookingService, settings);
     const deposit = getRequiredDeposit({ ...bookingService, prepaymentType: paymentRequirement }, settings);
@@ -234,7 +244,7 @@ export async function POST(request, { params }) {
             });
           }
 
-          await transaction.bookings.create({
+          const booking = await transaction.bookings.create({
             data: {
               date: selection.scheduledAt,
               scheduledAt: selection.scheduledAt,
@@ -252,6 +262,7 @@ export async function POST(request, { params }) {
               status: "PENDING_PAYMENT",
               paymentRequirement,
               paymentAmount,
+              ...getBookingPricingFields(pricing, pricingLine),
               depositAmount: transactionAmount,
               paymentStatus: "UNPAID",
               paidAmount: 0,
@@ -261,6 +272,7 @@ export async function POST(request, { params }) {
               esewaTransactionUuid: transactionUuid,
             },
           });
+          await createBookingPricingSnapshots(transaction, booking.id, pricingLine);
         }, { isolationLevel: "Serializable" });
       } catch (error) {
         if (error.code === "P2034") {
@@ -289,10 +301,17 @@ export async function POST(request, { params }) {
         paymentProvider: "esewa",
         formUrl: ESEWA_SANDBOX_PAYMENT_URL,
         fields,
+        pricing,
+        depositAmount: transactionAmount,
+        paymentRequirement,
       });
     }
 
     const stripe = new Stripe(vendor.stripeSecretKey, { apiVersion: "2023-10-16" });
+    const pricingFingerprint = createHash("sha256").update(JSON.stringify(pricingLine)).digest("hex");
+    const idempotencyKey = createHash("sha256")
+      .update([vendor.id, service.id, selection.locationId, selection.professionalId || "", selection.scheduledAt.toISOString(), hashVerificationToken(body.verifiedEmailToken)].join(":"))
+      .digest("hex");
     const paymentIntent = await stripe.paymentIntents.create({
       amount: toMinorCurrencyUnits(deposit, settings.currencyCode),
       currency: settings.currencyCode.toLowerCase(),
@@ -313,7 +332,35 @@ export async function POST(request, { params }) {
         startTime: selection.startTime,
         currencyCode: settings.currencyCode,
         verificationId: hashVerificationToken(body.verifiedEmailToken),
+        pricingFingerprint,
       },
+    }, { idempotencyKey });
+
+    await prisma.bookingPricingQuote.upsert({
+      where: { stripePaymentIntentId: paymentIntent.id },
+      create: {
+        stripePaymentIntentId: paymentIntent.id,
+        vendorId: vendor.id,
+        serviceId: service.id,
+        locationId: selection.locationId,
+        professionalId: selection.professionalId || null,
+        scheduledAt: selection.scheduledAt,
+        startTime: selection.startTime,
+        customerEmail: verifiedEmail,
+        verificationId: hashVerificationToken(body.verifiedEmailToken),
+        currencyCode: settings.currencyCode,
+        paymentRequirement,
+        paymentAmount,
+        depositAmount: deposit,
+        pricingServiceAmount: pricingLine.serviceAmount.toFixed(4),
+        pricingChargeAmount: pricingLine.chargeAmount.toFixed(4),
+        pricingTaxAmount: pricingLine.taxAmount.toFixed(4),
+        pricingTotalAmount: pricingLine.totalAmount.toFixed(4),
+        pricingChannel: pricing.paymentChannel,
+        pricingSnapshot: pricingLine,
+        pricingFingerprint,
+      },
+      update: {},
     });
 
     return NextResponse.json({
@@ -323,9 +370,16 @@ export async function POST(request, { params }) {
       depositAmount: deposit,
       paymentRequirement,
       currencyCode: settings.currencyCode,
+      pricing,
     });
   } catch (error) {
     console.error("Guest booking payment setup failed:", error);
+    if (error.type === "StripeIdempotencyError") {
+      return NextResponse.json(
+        { success: false, message: "Pricing changed while checkout was open. Restart checkout to see the updated total." },
+        { status: 409 },
+      );
+    }
     return NextResponse.json(
       { success: false, message: error.message || "Unable to set up the deposit payment." },
       { status: error.status || 500 },

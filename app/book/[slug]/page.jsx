@@ -15,12 +15,11 @@ import GuestDetails from "@/components/public_booking/GuestDetails";
 import PaymentSelect from "@/components/public_booking/PaymentSelect";
 import ServiceSelect from "@/components/public_booking/ServiceSelect";
 import { formatVendorCurrency } from "@/lib/vendor-currency";
+import PriceBreakdown from "@/components/public_booking/PriceBreakdown";
+import { RichTextContent } from "@/components/common/RichTextEditor";
 
 const flowStorageKey = "booksaa-guest-booking-flow";
 const bookingStateKey = "booksaa-booking-state";
-const serviceChargeRate = 0.1;
-const taxRate = 0.05;
-
 function formatBusinessDate(value, dateFormat = "DD/MM/YYYY") {
   const [year, month, day] = String(value || "").split("-");
   if (!year || !month || !day) return value || "";
@@ -37,6 +36,24 @@ function formatBusinessTime(value, timeFormat = "24h") {
   const period = hour >= 12 ? "PM" : "AM";
   hour = hour % 12 || 12;
   return `${hour}:${rawMinute} ${period}`;
+}
+
+function getBookingPriceSummary(booking) {
+  if (!booking?.pricingCurrencyCode) return null;
+  return {
+    currencyCode: booking.pricingCurrencyCode,
+    amountPaid: Number(booking.paidAmount || 0),
+    remainingBalance: Number(booking.remainingBalance || 0),
+    services: [{
+      name: booking.service?.name,
+      serviceAmount: Number(booking.pricingServiceAmount || 0),
+      chargeAmount: Number(booking.pricingChargeAmount || 0),
+      taxAmount: Number(booking.pricingTaxAmount || 0),
+      totalAmount: Number(booking.pricingTotalAmount || booking.paymentAmount || 0),
+      chargeSnapshots: booking.chargeSnapshots || [],
+      taxSnapshots: booking.taxSnapshots || [],
+    }],
+  };
 }
 
 async function requestJson(url, options) {
@@ -83,6 +100,8 @@ export default function BookingServiceSelection() {
   const [confirmation, setConfirmation] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [flowError, setFlowError] = useState("");
+  const [pricingQuote, setPricingQuote] = useState(null);
+  const [pricingError, setPricingError] = useState("");
 
   const clearVerification = () => {
     setChallengeToken("");
@@ -175,6 +194,32 @@ export default function BookingServiceSelection() {
       cancelled = true;
     };
   }, [slug, locationId]);
+
+  useEffect(() => {
+    if (!slug || !locationId || !selectedService?.id) {
+      setPricingQuote(null);
+      setPricingError("");
+      return undefined;
+    }
+
+    let active = true;
+    const channel = ["deposit", "full"].includes(selectedService.prepaymentType) ? "ONLINE" : "IN_PERSON";
+    const query = new URLSearchParams({ serviceId: selectedService.id, locationId, channel });
+    requestJson(`/api/public/bookings/${slug}/pricing?${query}`)
+      .then((result) => {
+        if (active) {
+          setPricingQuote(result);
+          setPricingError("");
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setPricingQuote(null);
+          setPricingError(error.message || "Unable to calculate this booking price.");
+        }
+      });
+    return () => { active = false; };
+  }, [locationId, selectedService?.id, selectedService?.prepaymentType, slug]);
 
   useEffect(() => {
     if (!slug || !locationId || !selectedService?.id) {
@@ -426,11 +471,6 @@ export default function BookingServiceSelection() {
     appointment.serviceId === selectedService.id &&
     appointment.professionalId === professionalId
   );
-  const serviceSubtotal = Number(selectedService?.price || 0);
-  const serviceCharge = serviceSubtotal * serviceChargeRate;
-  const taxes = serviceSubtotal * taxRate;
-  const totalAmount = serviceSubtotal + serviceCharge + taxes;
-
   const showLoading = loading || !business;
 
   if (showLoading) {
@@ -504,7 +544,7 @@ export default function BookingServiceSelection() {
 
             <section id="about-business" className="space-y-3">
               <h2 className="text-xl font-bold text-slate-900">About {business.name}</h2>
-              <p className="whitespace-pre-line text-sm leading-relaxed text-slate-600 sm:text-base">{business.description || `Book an appointment at ${business.name}. Choose a service and an available time to continue.`}</p>
+              <RichTextContent value={business.description} fallback={`Book an appointment at ${business.name}. Choose a service and an available time to continue.`} className="whitespace-pre-line text-sm leading-relaxed text-slate-600 sm:text-base [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5" />
             </section>
 
             <section id="available-services" className="space-y-4">
@@ -599,27 +639,9 @@ export default function BookingServiceSelection() {
                   {appointment ? `${formatBusinessDate(appointment.date, business.dateFormat)} at ${appointment.time}` : "Select date and time"}
                 </Button>
               </div>
-              <div className="mt-5 space-y-2 border-t border-slate-200 pt-4 text-sm">
-                <div className="flex items-center justify-between gap-4 text-slate-600">
-                  <span>Service price</span>
-                  <span className="font-medium text-slate-900">{formatVendorCurrency(serviceSubtotal, business.currencyCode)}</span>
-                </div>
-                <div className="flex items-center justify-between gap-4 text-slate-600">
-                  <span>Service charge (10%)</span>
-                  <span className="font-medium text-slate-900">{formatVendorCurrency(serviceCharge, business.currencyCode)}</span>
-                </div>
-                <div className="flex items-center justify-between gap-4 text-slate-600">
-                  <span>Taxes &amp; fees (VAT 5%)</span>
-                  <span className="font-medium text-slate-900">{formatVendorCurrency(taxes, business.currencyCode)}</span>
-                </div>
-                <div className="flex items-baseline justify-between gap-4 border-t border-dashed border-slate-200 pt-3">
-                  <div>
-                    <span className="font-bold text-slate-900">Total amount</span>
-                    <p className="text-[11px] text-slate-400">Includes taxes and service charge</p>
-                  </div>
-                  <span className="text-xl font-black text-slate-900">{formatVendorCurrency(totalAmount, business.currencyCode)}</span>
-                </div>
-              </div>
+              {selectedService && pricingQuote?.pricing && <PriceBreakdown pricing={pricingQuote.pricing} serviceName={selectedService.name} className="mt-5" />}
+              {selectedService && !pricingQuote && !pricingError && <p className="mt-5 text-sm text-slate-500">Calculating booking total...</p>}
+              {pricingError && <p role="alert" className="mt-5 text-sm text-red-600">{pricingError}</p>}
               <div className="mt-5 flex flex-col gap-4 border-t border-slate-100 pt-5">
                 <Button
                   type="button"
@@ -709,6 +731,11 @@ export default function BookingServiceSelection() {
         {currentStep === 5 && (
           <PaymentSelect
             service={selectedService}
+            pricing={paymentSetup?.pricing ? {
+              ...paymentSetup,
+              paymentRequirement: paymentSetup.paymentRequirement,
+              remainingBalance: Math.max(0, Number(paymentSetup.pricing.totalAmount) - Number(paymentSetup.depositAmount)),
+            } : pricingQuote}
             countryCode={business.countryCode}
             currencyCode={business.currencyCode}
             paymentInstructions={business.paymentInstructions}
@@ -748,6 +775,9 @@ export default function BookingServiceSelection() {
               <div className="flex justify-between gap-4"><dt className="text-slate-500">Location</dt><dd className="text-right font-medium">{location?.name}</dd></div>
               <div className="flex justify-between gap-4"><dt className="text-slate-500">Booking reference</dt><dd className="text-right font-mono font-medium">{confirmation.booking?.id}</dd></div>
             </dl>
+            {getBookingPriceSummary(confirmation.booking) && (
+               <PriceBreakdown pricing={getBookingPriceSummary(confirmation.booking)} serviceName={selectedService?.name} />
+            )}
             {!confirmation.emailSent && <p role="alert" className="text-sm text-amber-800">Please contact the business if you need the confirmation email resent.</p>}
           </section>
         )}

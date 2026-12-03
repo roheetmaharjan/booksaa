@@ -9,7 +9,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import { AlertTriangle, Info, Loader2 } from "lucide-react";
 import { applyCountrySuggestions } from "@/lib/regional-preferences";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -36,13 +35,6 @@ const preferenceFields = [
   "manualBookingApproval",
   "minAdvanceNoticeMinutes",
   "maxAdvanceBookingDays",
-  "allowCustomerCancellations",
-  "allowCustomerRescheduling",
-  "cancellationDeadlineHours",
-  "cashPaymentsEnabled",
-  "onlinePaymentsEnabled",
-  "payAtBusinessEnabled",
-  "paymentInstructions",
 ];
 
 function getTimeZones() {
@@ -64,7 +56,7 @@ export function SettingSwitch({ id, label, description, checked, onCheckedChange
   );
 }
 
-export default function BusinessSettingsForm({ slug, onNavigateTab }) {
+export default function BusinessSettingsForm({ slug }) {
   const [settings, setSettings] = useState(null);
   const [savedSettings, setSavedSettings] = useState(null);
   const [currencyWarningRequired, setCurrencyWarningRequired] = useState(false);
@@ -276,35 +268,6 @@ export default function BusinessSettingsForm({ slug, onNavigateTab }) {
               </div>
               <Input id="maxAdvanceBookingDays" type="number" min="1" max="730" value={settings.maxAdvanceBookingDays} onChange={(event) => update("maxAdvanceBookingDays", event.target.value === "" ? "" : Number(event.target.value))} />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="cancellationDeadlineHours">Cancellation deadline (hours)</Label>
-              <Input id="cancellationDeadlineHours" type="number" min="0" max="8760" value={settings.cancellationDeadlineHours ?? ""} onChange={(event) => update("cancellationDeadlineHours", event.target.value === "" ? null : Number(event.target.value))} placeholder="No deadline" />
-            </div>
-          </div>
-          <SettingSwitch id="allowCustomerCancellations" label="Allow customer cancellations" description="Preference saved; self-service cancellation is not currently available." checked={settings.allowCustomerCancellations} onCheckedChange={(value) => update("allowCustomerCancellations", value)} />
-          <SettingSwitch id="allowCustomerRescheduling" label="Allow customer rescheduling" description="Preference saved; self-service rescheduling is not currently available." checked={settings.allowCustomerRescheduling} onCheckedChange={(value) => update("allowCustomerRescheduling", value)} />
-          <p className="text-sm text-muted-foreground">Cancellation deadline applies once customer self-service cancellation is available.</p>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Payment settings</CardTitle>
-          <CardDescription>Payment methods apply to all services and locations.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <SettingSwitch id="cashPaymentsEnabled" label="Cash payments" description="Accept cash payments for appointments." checked={settings.cashPaymentsEnabled} onCheckedChange={(value) => update("cashPaymentsEnabled", value)} />
-          <SettingSwitch id="onlinePaymentsEnabled" label={settings.countryCode === "NP" ? "eSewa payments" : "Card payments"} description={settings.countryCode === "NP" ? "Allow eSewa payments for online bookings." : "Allow card payments when Stripe is connected."} checked={settings.onlinePaymentsEnabled} onCheckedChange={(value) => update("onlinePaymentsEnabled", value)} />
-          {/* <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed p-4">
-            <div className="space-y-1">
-              <p className="font-medium">Deposits &amp; prepayment</p>
-              <p className="text-sm text-muted-foreground">Turn deposits on or off, set defaults for new services, and choose what each service charges upfront.</p>
-            </div>
-            <Button type="button" variant="outline" onClick={() => onNavigateTab?.("deposits")}>Manage deposits</Button>
-          </div> */}
-          <div className="space-y-2">
-            <Label htmlFor="paymentInstructions">Payment instructions</Label>
-            <Textarea id="paymentInstructions" maxLength={2000} value={settings.paymentInstructions || ""} onChange={(event) => update("paymentInstructions", event.target.value)} placeholder="Instructions shown to customers" />
           </div>
         </CardContent>
       </Card>

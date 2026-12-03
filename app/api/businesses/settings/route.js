@@ -11,6 +11,7 @@ const booleanFields = [
   "cashPaymentsEnabled",
   "onlinePaymentsEnabled",
   "payAtBusinessEnabled",
+  "allowServicePricingOptOut",
   "depositsEnabled",
   "defaultAllowPayAtBusiness",
   "notifyNewBooking",

@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { validateServicePaymentConfiguration } from "@/lib/booking-deposit";
+import { getVendorSettings } from "@/lib/business-settings";
 import { assertBusinessAccess } from "@/lib/settings-access";
 
 async function loadOwnedService(id) {
-  const service = await prisma.service.findUnique({ where: { id } });
+  const service = await prisma.service.findUnique({
+    where: { id },
+    include: { chargeOverrides: true, taxOverrides: true },
+  });
   if (!service) {
     const error = new Error("Service not found");
     error.status = 404;
@@ -65,6 +69,9 @@ export async function PATCH(req, { params }) {
       depositType: requestedDepositType,
       depositValue: requestedDepositValue,
       allowPayAtBusiness: requestedAllowPayAtBusiness,
+      pricingMode: requestedPricingMode,
+      chargeIds,
+      taxIds,
     } = await req.json();
     
     const numericPrice = Number(price);
@@ -74,6 +81,29 @@ export async function PATCH(req, { params }) {
     }
 
     const existingService = await loadOwnedService(id);
+    const vendorSettings = await getVendorSettings(existingService.vendorId);
+    const pricingMode = requestedPricingMode ?? existingService.pricingMode;
+    if (!["GLOBAL", "CUSTOM", "NONE"].includes(pricingMode)) {
+      return NextResponse.json({ error: "Select a valid service pricing mode." }, { status: 400 });
+    }
+    if (pricingMode === "NONE" && !vendorSettings.allowServicePricingOptOut) {
+      return NextResponse.json({ error: "This business does not allow services to opt out of charges and taxes." }, { status: 400 });
+    }
+    const nextChargeIds = chargeIds ?? (requestedPricingMode === undefined ? existingService.chargeOverrides.map((item) => item.chargeId) : []);
+    const nextTaxIds = taxIds ?? (requestedPricingMode === undefined ? existingService.taxOverrides.map((item) => item.taxId) : []);
+    if (pricingMode === "CUSTOM") {
+      if (!Array.isArray(nextChargeIds) || !Array.isArray(nextTaxIds) || (!nextChargeIds.length && !nextTaxIds.length)) {
+        return NextResponse.json({ error: "Choose at least one custom charge or tax." }, { status: 400 });
+      }
+      const [charges, taxes] = await Promise.all([
+        prisma.vendorServiceCharge.findMany({ where: { id: { in: nextChargeIds }, vendorId: existingService.vendorId }, select: { id: true } }),
+        prisma.vendorTax.findMany({ where: { id: { in: nextTaxIds }, vendorId: existingService.vendorId }, select: { id: true } }),
+      ]);
+      if (nextChargeIds.length !== new Set(nextChargeIds).size || nextTaxIds.length !== new Set(nextTaxIds).size
+        || charges.length !== nextChargeIds.length || taxes.length !== nextTaxIds.length) {
+        return NextResponse.json({ error: "One or more selected pricing rules are invalid for this business." }, { status: 400 });
+      }
+    }
 
     if (locationId && locationId !== existingService.locationId) {
       const location = await prisma.location.findFirst({ where: { id: locationId, vendorId: existingService.vendorId }, select: { id: true } });
@@ -90,17 +120,30 @@ export async function PATCH(req, { params }) {
       allowPayAtBusiness: requestedAllowPayAtBusiness ?? existingService.allowPayAtBusiness,
     });
 
-    const updatedService = await prisma.service.update({
-      where: { id },
-      data: {
-        name: name.trim(),
-        description,
-        color: color || "#2563eb",
-        price: numericPrice,
-        duration: numericDuration,
-        locationId: locationId || undefined,
-        ...paymentConfiguration,
-      },
+    const updatedService = await prisma.$transaction(async (transaction) => {
+      await transaction.serviceChargeAssignment.deleteMany({ where: { serviceId: id } });
+      await transaction.serviceTaxAssignment.deleteMany({ where: { serviceId: id } });
+      if (pricingMode === "CUSTOM") {
+        if (nextChargeIds.length) {
+          await transaction.serviceChargeAssignment.createMany({ data: nextChargeIds.map((chargeId) => ({ serviceId: id, chargeId })) });
+        }
+        if (nextTaxIds.length) {
+          await transaction.serviceTaxAssignment.createMany({ data: nextTaxIds.map((taxId) => ({ serviceId: id, taxId })) });
+        }
+      }
+      return transaction.service.update({
+        where: { id },
+        data: {
+          name: name.trim(),
+          description,
+          color: color || "#2563eb",
+          price: numericPrice,
+          duration: numericDuration,
+          locationId: locationId || undefined,
+          pricingMode,
+          ...paymentConfiguration,
+        },
+      });
     });
 
     return NextResponse.json(updatedService, { status: 200 });

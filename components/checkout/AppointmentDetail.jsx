@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { currency } from "@/lib/appointments";
 import { getCurrencySymbol } from "@/lib/vendor-currency";
 import { StageBadges } from "./StageBadges";
+import BookingRefundDialog from "@/components/checkout/BookingRefundDialog";
 
 function toAmount(value) {
   const amount = Number.parseFloat(value);
@@ -33,12 +34,16 @@ function SummaryRow({ label, value, children, strong = false }) {
   );
 }
 
-export function AppointmentDetail({ appt, currencyCode = "USD", cashPaymentsEnabled = false, onClose, onConfirm, onArrive, onCheckout, onQrPaid }) {
+export function AppointmentDetail({ appt, currencyCode = "USD", cashPaymentsEnabled = false, onClose, onConfirm, onArrive, onCheckout, onQrPaid, onRefundSuccess }) {
   const [discount, setDiscount] = useState("0");
   const [tip, setTip] = useState("0");
   const [amountPaid, setAmountPaid] = useState("0");
   const [qrPayment, setQrPayment] = useState(null);
   const [qrError, setQrError] = useState("");
+  const [refundDialogOpen, setRefundDialogOpen] = useState(false);
+  const serviceSubtotal = useMemo(() => appt.services.reduce((sum, service) => sum + Number(service.basePrice ?? service.price ?? 0), 0), [appt.services]);
+  const chargeTotal = useMemo(() => appt.services.reduce((sum, service) => sum + (service.chargeSnapshots || []).reduce((lineTotal, charge) => lineTotal + Number(charge.amount || 0), 0), 0), [appt.services]);
+  const taxTotal = useMemo(() => appt.services.reduce((sum, service) => sum + (service.taxSnapshots || []).reduce((lineTotal, tax) => lineTotal + Number(tax.amount || 0), 0), 0), [appt.services]);
   const subtotal = useMemo(() => appt.services.reduce((sum, service) => sum + Number(service.price || 0), 0), [appt.services]);
   const priorPaid = Number(appt.paid?.total || 0);
   const discountAmount = toAmount(discount);
@@ -132,6 +137,14 @@ export function AppointmentDetail({ appt, currencyCode = "USD", cashPaymentsEnab
                       <p className="text-xs text-muted-foreground">
                         {service.duration} min · {service.start}–{service.end}
                       </p>
+                      {service.chargeSnapshots?.map((charge) => (
+                        <p key={charge.id} className="text-xs text-muted-foreground">{charge.name}: {currency(charge.amount, currencyCode)}</p>
+                      ))}
+                      {service.taxSnapshots?.map((tax) => (
+                        <p key={tax.id} className="text-xs text-muted-foreground">
+                          {tax.name}{tax.calculationMethod === "INCLUSIVE" ? " (included)" : ""}: {currency(tax.amount, currencyCode)}
+                        </p>
+                      ))}
                     </div>
                     <span className="truncate text-muted-foreground">{service.staff}</span>
                     <span className="text-right font-mono font-medium">{currency(service.price, currencyCode)}</span>
@@ -148,7 +161,10 @@ export function AppointmentDetail({ appt, currencyCode = "USD", cashPaymentsEnab
           </div>
           <aside className="col-span-3 bg-gray-100">
             <div className="flex h-full flex-col">
-              <SummaryRow label="Services" value={currency(subtotal, currencyCode)} />
+              <SummaryRow label="Service price" value={currency(serviceSubtotal, currencyCode)} />
+              {chargeTotal > 0 && <SummaryRow label="Service charges" value={currency(chargeTotal, currencyCode)} />}
+              {taxTotal > 0 && <SummaryRow label="Taxes (included / added)" value={currency(taxTotal, currencyCode)} />}
+              <SummaryRow label="Booking total" value={currency(subtotal, currencyCode)} />
               <SummaryRow label="Discount">
                 <MoneyInput label="Discount" value={discount} onChange={setDiscount} currencyCode={currencyCode} />
               </SummaryRow>
@@ -167,16 +183,21 @@ export function AppointmentDetail({ appt, currencyCode = "USD", cashPaymentsEnab
               <div className="p-5 mt-auto">
                 {qrError && <p className="mb-2 text-sm text-destructive">{qrError}</p>}
                 {appt.stage !== "completed" ? (
-                  <div className={`grid gap-2 ${cashPaymentsEnabled ? "grid-cols-2" : "grid-cols-1"}`}>
-                    {cashPaymentsEnabled && (
-                      <Button variant="outline" disabled={amountPaidValue <= 0} onClick={() => pay("CASH")}>
-                        <Banknote className="size-4" />
-                        Pay by cash
+                  <div className="space-y-2">
+                    <div className={`grid gap-2 ${cashPaymentsEnabled ? "grid-cols-2" : "grid-cols-1"}`}>
+                      {cashPaymentsEnabled && (
+                        <Button variant="outline" disabled={amountPaidValue <= 0} onClick={() => pay("CASH")}>
+                          <Banknote className="size-4" />
+                          Pay by cash
+                        </Button>
+                      )}
+                      <Button disabled={amountPaidValue <= 0} onClick={startQrPayment}>
+                        <ScanQrCode className="size-4" />
+                        Pay by card
                       </Button>
-                    )}
-                    <Button disabled={amountPaidValue <= 0} onClick={startQrPayment}>
-                      <ScanQrCode className="size-4" />
-                      Pay by card
+                    </div>
+                    <Button type="button" className="w-full" variant="destructive" onClick={() => setRefundDialogOpen(true)}>
+                      Cancel / refund booking
                     </Button>
                   </div>
                 ) : (
@@ -203,6 +224,13 @@ export function AppointmentDetail({ appt, currencyCode = "USD", cashPaymentsEnab
           )}
         </DialogContent>
       </Dialog>
+      <BookingRefundDialog
+        bookingId={appt.id}
+        bookingIds={appt.bookingIds || [appt.id]}
+        open={refundDialogOpen}
+        onOpenChange={setRefundDialogOpen}
+        onComplete={onRefundSuccess}
+      />
     </div>
   );
 }

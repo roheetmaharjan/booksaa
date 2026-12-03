@@ -51,7 +51,21 @@ function toAppointment(booking) {
     bookedOn: booking.createdAt ? new Date(booking.createdAt).toLocaleDateString() : "",
     tags: [],
     note: booking.notes || "",
-    services: service ? [{ id: service.id, bookingId: booking.id, name: service.name, staff: booking.professional?.name || "Unassigned", price: bookedPrice, duration: service.duration || 30, start: displayTime(start), end: displayTime(end) }] : [],
+    services: service ? [{
+      id: service.id,
+      bookingId: booking.id,
+      name: service.name,
+      staff: booking.professional?.name || "Unassigned",
+      price: bookedPrice,
+      basePrice: booking.pricingServiceAmount === null || booking.pricingServiceAmount === undefined
+        ? Number(service.price || 0)
+        : Number(booking.pricingServiceAmount),
+      duration: service.duration || 30,
+      start: displayTime(start),
+      end: displayTime(end),
+      chargeSnapshots: booking.chargeSnapshots || [],
+      taxSnapshots: booking.taxSnapshots || [],
+    }] : [],
     paid: paid > 0 || booking.paymentStatus === "PAID" ? { total: paid, method: latestPayment?.method || "Unknown", tip: 0 } : null,
   };
 }
@@ -240,7 +254,7 @@ export default function CheckoutPage() {
       <Drawer open={Boolean(selected)} onOpenChange={(open) => !open && setSelectedId(null)} direction="right" dismissible={false}>
         <DrawerContent className="inset-y-0 right-0 left-auto mt-0 h-full rounded-l-xl w-full max-w-5xl border-y-0 border-r-0 border-l border-border bg-card p-0 shadow-pop">
           <DrawerTitle className="sr-only">Appointment details for {selected?.client}</DrawerTitle>
-          {selected && <AppointmentDetail key={selected.id} appt={selected} currencyCode={currencyCode} cashPaymentsEnabled={cashPaymentsEnabled} onClose={() => setSelectedId(null)} onConfirm={() => move(selected, "confirmed", `${selected.client} confirmed`)} onArrive={() => move(selected, "arrived", `${selected.client} marked as arrived`)} onCheckout={(total, method) => complete(selected.id, total, method, 0, selected.bookingIds)} onQrPaid={handleQrPaymentSuccess} />}
+          {selected && <AppointmentDetail key={selected.id} appt={selected} currencyCode={currencyCode} cashPaymentsEnabled={cashPaymentsEnabled} onClose={() => setSelectedId(null)} onConfirm={() => move(selected, "confirmed", `${selected.client} confirmed`)} onArrive={() => move(selected, "arrived", `${selected.client} marked as arrived`)} onCheckout={(total, method) => complete(selected.id, total, method, 0, selected.bookingIds)} onQrPaid={handleQrPaymentSuccess} onRefundSuccess={refetch} />}
         </DrawerContent>
       </Drawer>
       {/* <Toaster /> */}

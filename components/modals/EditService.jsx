@@ -15,6 +15,7 @@ import { PriceField } from "@/components/common/PriceField";
 import { useFormState } from "@/hooks/useFormState";
 import { useState, useEffect } from "react";
 import { validateForm } from "@/utils/formValidator";
+import ServicePricingOverrides from "@/components/modals/ServicePricingOverrides";
 
 const SERVICE_COLOR_OPTIONS = [
   "#2563eb",
@@ -31,6 +32,7 @@ export default function EditService({
   openEdit,
   setEditServiceOpen,
   service,
+  slug,
   onEdited
 }) {
   const [formErrors, setFormErrors] = useState({});
@@ -47,6 +49,9 @@ export default function EditService({
     price: "",
     duration: "",
     locationId: "",
+    pricingMode: "GLOBAL",
+    chargeIds: [],
+    taxIds: [],
   });
 
   useEffect(() => {
@@ -59,6 +64,9 @@ export default function EditService({
         price: service.price || "",
         duration: service.duration || "",
         locationId: service.locationId || "",
+        pricingMode: service.pricingMode || "GLOBAL",
+        chargeIds: (service.chargeOverrides || []).map((assignment) => assignment.chargeId),
+        taxIds: (service.taxOverrides || []).map((assignment) => assignment.taxId),
       });
     }
   }, [service, setServiceForm]);
@@ -74,6 +82,10 @@ export default function EditService({
     const errors = validateForm(serviceForm, validationRules);
     setFormErrors(errors);
     if (Object.keys(errors).length > 0) return;
+    if (serviceForm.pricingMode === "CUSTOM" && !serviceForm.chargeIds.length && !serviceForm.taxIds.length) {
+      toast.error("Choose at least one custom charge or tax, or select no additional charges.");
+      return;
+    }
 
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/services/${service.id}`, {
@@ -183,14 +195,19 @@ export default function EditService({
               )}
             </div>
           </div>
+          <ServicePricingOverrides
+            slug={slug}
+            value={serviceForm}
+            onChange={(pricing) => setServiceForm((current) => ({ ...current, ...pricing }))}
+          />
           <div className="mt-3 grid gap-3 rounded-md border bg-slate-50 p-3">
             <p className="text-sm text-muted-foreground">
               Payment settings for this service are managed in Settings &gt; Deposits.
             </p>
           </div>
           <DialogFooter className="mt-4">
-            <Button variant="secondary">Cancel</Button>
-            <Button type="submit" onClick={handleUpdate}>Save</Button>
+            <Button type="button" variant="secondary" onClick={() => setEditServiceOpen(false)}>Cancel</Button>
+            <Button type="submit">Save</Button>
           </DialogFooter>
         </DialogContent>
       </form>

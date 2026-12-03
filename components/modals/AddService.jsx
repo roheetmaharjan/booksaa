@@ -9,10 +9,11 @@ import { validateForm } from "@/utils/formValidator";
 import { PriceField } from "@/components/common/PriceField";
 import { useFormState } from "@/hooks/useFormState";
 import { useEffect, useState } from "react";
+import ServicePricingOverrides from "@/components/modals/ServicePricingOverrides";
 
 const SERVICE_COLOR_OPTIONS = ["#2563eb", "#16a34a", "#dc2626", "#f59e0b", "#7c3aed", "#0891b2", "#db2777", "#4b5563"];
 
-export default function AddService({ open, setAddServiceOpen, vendorId, locations = [], locationId, onAdded }) {
+export default function AddService({ open, setAddServiceOpen, vendorId, locations = [], locationId, slug, onAdded }) {
   const [formErrors, setFormErrors] = useState({});
   const [services, setServices] = useState();
   const [loading, setLoading] = useState();
@@ -30,6 +31,9 @@ export default function AddService({ open, setAddServiceOpen, vendorId, location
     price: "",
     duration: "",
     locationId: locationId || "",
+    pricingMode: "GLOBAL",
+    chargeIds: [],
+    taxIds: [],
   });
 
   useEffect(() => {
@@ -38,7 +42,6 @@ export default function AddService({ open, setAddServiceOpen, vendorId, location
     }
   }, [locationId, setServiceForm]);
 
-  console.log("locations is:", locations);
   const validationRules = {
     name: { required: true, message: "Service name is required" },
     price: { required: true, message: "Price is required" },
@@ -50,7 +53,11 @@ export default function AddService({ open, setAddServiceOpen, vendorId, location
     e.preventDefault();
     const errors = validateForm(serviceForm, validationRules);
     setFormErrors(errors);
-    console.log(errors);
+    if (Object.keys(errors).length) return;
+    if (serviceForm.pricingMode === "CUSTOM" && !serviceForm.chargeIds.length && !serviceForm.taxIds.length) {
+      setError("Choose at least one custom charge or tax, or select no additional charges.");
+      return;
+    }
     setLoading(true);
 
     try {
@@ -123,14 +130,19 @@ export default function AddService({ open, setAddServiceOpen, vendorId, location
                 {formErrors && formErrors.duration && <p className="text-sm text-red-500">{formErrors.duration}</p>}
               </div>
             </div>
+            <ServicePricingOverrides
+              slug={slug}
+              value={serviceForm}
+              onChange={(pricing) => setServiceForm((current) => ({ ...current, ...pricing }))}
+            />
             <div className="mt-3 grid gap-3 rounded-md border bg-slate-50 p-3">
               <p className="text-sm text-muted-foreground">
                 New services use the payment defaults configured in Settings &gt; Deposits.
               </p>
             </div>
             <DialogFooter className="mt-4">
-              <Button variant="secondary">Cancel</Button>
-              <Button type="submit" onClick={handleAddService}>
+              <Button type="button" variant="secondary" onClick={() => setAddServiceOpen(false)}>Cancel</Button>
+              <Button type="submit" disabled={loading}>
                 Save
               </Button>
             </DialogFooter>

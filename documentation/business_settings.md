@@ -227,6 +227,11 @@ Important:
 -   Do not create another payment gateway integration.
 -   Do not silently change existing booking payment requirements.
 
+Vendor-managed service charges, taxes, and staff-managed refund policies are
+configured under **Settings → Tax & Charges**. See
+[`vendor_pricing_and_refunds.md`](./vendor_pricing_and_refunds.md) for the
+calculation rules, booking snapshots, and deployment guidance.
+
 ### 3.5 Notification Settings
 
 Potential preferences:
