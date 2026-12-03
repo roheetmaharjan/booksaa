@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { groupAppointmentsByPayment, toAppointment } from "../../lib/booking-workspace.js";
+import { groupAppointmentsByPayment, hasScheduleOverlap, toAppointment } from "../../lib/booking-workspace.js";
 
 function booking(id, paymentGroupId, serviceId, scheduledAt, status = "CONFIRMED") {
   return {
@@ -53,4 +53,29 @@ test("omits cancelled bookings from appointment groups", () => {
   assert.equal(result.length, 1);
   assert.deepEqual(result[0].bookingIds, ["booking-1"]);
   assert.equal(result[0].services.length, 1);
+});
+
+test("detects an overlap when a booking has no stored end time", () => {
+  const scheduledBooking = {
+    scheduledAt: "2026-12-03T08:30:00.000Z",
+    service: { duration: 45 },
+  };
+
+  assert.equal(
+    hasScheduleOverlap(scheduledBooking, new Date("2026-12-03T09:00:00.000Z"), new Date("2026-12-03T09:30:00.000Z")),
+    true,
+  );
+});
+
+test("allows a service to begin exactly when another booking ends", () => {
+  const scheduledBooking = {
+    scheduledAt: "2026-12-03T08:30:00.000Z",
+    scheduledEnd: "2026-12-03T09:00:00.000Z",
+    service: { duration: 45 },
+  };
+
+  assert.equal(
+    hasScheduleOverlap(scheduledBooking, new Date("2026-12-03T09:00:00.000Z"), new Date("2026-12-03T09:30:00.000Z")),
+    false,
+  );
 });

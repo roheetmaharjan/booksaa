@@ -142,6 +142,8 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
   const [customers, setCustomers] = useState([]);
   const [customerOpen, setCustomerOpen] = useState(false);
   const [customerError, setCustomerError] = useState("");
+  const [availabilityError, setAvailabilityError] = useState("");
+  const [availableProfessionalIds, setAvailableProfessionalIds] = useState([]);
 
   // New customer is a second view of this same dialog, never a nested popup.
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
@@ -195,7 +197,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
       customerPhone: initialCustomer?.phone || "",
       customerEmail: initialCustomer?.email || "",
 
-      professionalId: initialProfessionalId || professionals[0]?.id || "",
+      professionalId: initialProfessionalId || (addToBookingId ? "" : professionals[0]?.id || ""),
       serviceIds: !addToBookingId && services[0] ? [services[0].id] : [],
       date: toDateString(startDate),
       startTime: toTimeString(startDate),
@@ -203,6 +205,8 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
     });
 
     setCustomerError("");
+    setAvailabilityError("");
+    setAvailableProfessionalIds([]);
   }, [open, initialStart, initialProfessionalId, initialCustomer, professionals, services, addToBookingId]);
 
   const servicesWithPaymentRules = services.map((service) => ({
@@ -213,7 +217,12 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
   const selectedService = selectedServices[0] || null;
 
   const minStartTime = !addToBookingId && isSameDay(combineDateAndTime(bookingForm.date, "00:00"), new Date()) ? toTimeString(getNextBookableDate()) : undefined;
+  const addServiceMinStartTime = addToBookingId && isSameDay(combineDateAndTime(bookingForm.date, "00:00"), new Date()) ? toTimeString(getNextBookableDate()) : undefined;
   const bookingTotals = calculateBookingTotals(selectedServices, { taxRate: DEFAULT_TAX_RATE, currencyCode });
+  const proposedStart = bookingForm.date && bookingForm.startTime ? combineDateAndTime(bookingForm.date, bookingForm.startTime) : null;
+  const proposedStartLabel = proposedStart && !Number.isNaN(proposedStart.getTime())
+    ? format(proposedStart, "EEE, MMM d · h:mm a")
+    : "Select a date and time";
 
   const requiresUpfrontPayment = !addToBookingId && selectedServices.some((service) => service.prepaymentType !== "pay_later");
   const requiredPaymentLabel = selectedServices.some((service) => service.prepaymentType === "full")
@@ -331,9 +340,15 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
         });
         const data = await res.json();
         if (!res.ok) {
+          if (addToBookingId && data.code === "PROFESSIONAL_UNAVAILABLE") {
+            setAvailabilityError(data.error || "This professional is unavailable at the selected time.");
+            setAvailableProfessionalIds((data.availableProfessionals || []).map((professional) => professional.id));
+            return;
+          }
           toast.error(data.error || "Unable to book appointment");
           return;
         }
+        setAvailabilityError("");
         toast.success(addToBookingId ? "Service added to appointment" : "Appointment booked");
         setDepositReviewOpen(false);
         // Give the parent the newly created booking(s) so pages that display
@@ -355,7 +370,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
     (e) => {
       e.preventDefault();
 
-      if (!bookingForm.customerId) {
+      if (!addToBookingId && !bookingForm.customerId) {
         setCustomerError("Please select a customer before confirming the booking.");
         return;
       }
@@ -377,7 +392,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
       setSelectedPaymentMethod(null);
       setDepositReviewOpen(true);
     },
-    [bookingForm.customerId, bookingForm.serviceIds, requiresUpfrontPayment, handleCreateBooking],
+    [addToBookingId, bookingForm.customerId, bookingForm.serviceIds, requiresUpfrontPayment, handleCreateBooking],
   );
 
   // recalc end time when the selected services change
@@ -432,6 +447,125 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
             </div>
           ) : (
           <form onSubmit={handleSubmitWithValidation}>
+            {addToBookingId ? (
+            <div className="max-h-[calc(90vh-140px)] space-y-4 overflow-y-auto px-6 py-5">
+              <p className="text-sm text-muted-foreground">
+                Select one or more services to add to {bookingForm.customerName || "this appointment"}.
+              </p>
+              <div className="rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm">
+                <p className="font-medium text-foreground">
+                  {professionals.find((professional) => professional.id === bookingForm.professionalId)?.name || "Choose a professional"}
+                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">Starts {proposedStartLabel}</p>
+              </div>
+
+              {services.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+                  No additional services are available for this appointment.
+                </div>
+              ) : (
+                <div className="max-h-[45vh] divide-y overflow-y-auto rounded-xl border border-border">
+                  {servicesWithPaymentRules.map((service) => {
+                    const selected = (bookingForm.serviceIds || []).includes(service.id);
+                    return (
+                      <button
+                        key={service.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          setBookingForm((previous) => ({
+                            ...previous,
+                            serviceIds: selected
+                              ? previous.serviceIds.filter((serviceId) => serviceId !== service.id)
+                              : [...previous.serviceIds, service.id],
+                          }));
+                          setAvailabilityError("");
+                          setAvailableProfessionalIds([]);
+                        }}
+                        className={`flex w-full items-center gap-3 p-3 text-left transition-colors ${selected ? "bg-primary/5" : "hover:bg-muted/40"}`}
+                      >
+                        <span className={`flex size-5 shrink-0 items-center justify-center rounded border ${selected ? "border-primary bg-primary text-primary-foreground" : "border-input"}`}>
+                          {selected && <Check className="size-3.5" />}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium text-foreground">{service.name}</span>
+                          <span className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                            <Clock className="size-3" /> {service.duration} min
+                          </span>
+                        </span>
+                        <span className="text-sm font-medium">{formatVendorCurrency(service.price, currencyCode)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {(availabilityError || !initialProfessionalId) && (
+                <div role={availabilityError ? "alert" : undefined} className="space-y-3 rounded-lg border border-border bg-muted/20 p-3">
+                  {availabilityError ? (
+                    <>
+                      <p className="text-sm font-medium text-destructive">{availabilityError}</p>
+                      <p className="text-xs text-muted-foreground">Choose an available professional or select a different date and start time.</p>
+                    </>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">Choose a professional for the additional service.</p>
+                  )}
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="sm:col-span-1">
+                      <Label htmlFor="add-service-professional" className="text-xs">Professional</Label>
+                      <Select
+                        value={bookingForm.professionalId}
+                        onValueChange={(professionalId) => setBookingForm((previous) => ({ ...previous, professionalId }))}
+                      >
+                        <SelectTrigger id="add-service-professional" className="mt-1 h-9 text-sm">
+                          <SelectValue placeholder="Choose professional" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {professionals.map((professional) => (
+                            <SelectItem key={professional.id} value={professional.id}>
+                              {professional.name}{availableProfessionalIds.includes(professional.id) ? " · Available" : ""}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    {availabilityError && (
+                      <>
+                        <div>
+                          <Label htmlFor="add-service-date" className="text-xs">Date</Label>
+                          <Input
+                            id="add-service-date"
+                            type="date"
+                            min={format(new Date(), "yyyy-MM-dd")}
+                            value={bookingForm.date}
+                            onChange={(event) => {
+                              setBookingForm((previous) => ({ ...previous, date: event.target.value }));
+                              setAvailableProfessionalIds([]);
+                            }}
+                            className="mt-1 h-9 text-sm"
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="add-service-time" className="text-xs">Start time</Label>
+                          <Input
+                            id="add-service-time"
+                            type="time"
+                            min={addServiceMinStartTime}
+                            value={bookingForm.startTime}
+                            onChange={(event) => {
+                              handleStartTimeChange(event.target.value);
+                              setAvailableProfessionalIds([]);
+                            }}
+                            className="mt-1 h-9 text-sm"
+                          />
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+            ) : (
             <div className="no-scrollbar overflow-y-auto px-3 pb-3">
               <section>
                 <div className="flex flex-row items-end gap-2.5">
@@ -460,7 +594,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
                                 <CommandItem
                                   key={customer.id}
                                   value={customer.fullName}
-                                  keywords={[customer.phone, customer.email, customer.fullName]}
+                                  keywords={[customer.phone, customer.email, customer.fullName].filter((keyword) => typeof keyword === "string")}
                                   onSelect={() => {
                                     setBookingForm((prev) => ({
                                       ...prev,
@@ -569,11 +703,12 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
                 </div>
               </div>
             </div>
+            )}
             <DialogFooter className="border-t border-slate-100 px-6 py-4 justify-between">
               <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} className="h-8 text-slate-600">
                 Cancel
               </Button>
-              <Button type="submit" disabled={submittingBooking}>
+              <Button type="submit" disabled={submittingBooking || (addToBookingId && bookingForm.serviceIds.length === 0)}>
                 {submittingBooking ? (addToBookingId ? "Adding…" : "Booking…") : addToBookingId ? "Add service" : requiresUpfrontPayment ? "Continue to payment" : "Confirm booking"}
               </Button>
             </DialogFooter>

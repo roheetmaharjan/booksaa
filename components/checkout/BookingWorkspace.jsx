@@ -35,6 +35,19 @@ const CALENDAR_VIEWS = [
   { label: "Month", value: Views.MONTH },
 ];
 
+function formatWorkspaceDate(date, board, view) {
+  if (board || view === Views.DAY) {
+    return isSameDay(date, new Date())
+      ? `Today, ${format(date, "MMM d, yyyy")}`
+      : format(date, "EEE, MMM d, yyyy");
+  }
+
+  const start = view === Views.WEEK ? startOfWeek(date) : startOfMonth(date);
+  const end = view === Views.WEEK ? endOfWeek(date) : endOfMonth(date);
+  const startFormat = start.getFullYear() === end.getFullYear() ? "MMM d" : "MMM d, yyyy";
+  return `${format(start, startFormat)} – ${format(end, "MMM d, yyyy")}`;
+}
+
 function getDateFromSearch(value) {
   if (!value) return new Date();
   const date = new Date(`${value}T00:00:00`);
@@ -370,7 +383,7 @@ export default function BookingWorkspace({ initialView = "board" }) {
     updateStage(appointment, stage);
   };
 
-  const addedServiceStart = selected ? getAddedServiceStart(selected) : null;
+  const addedServiceStart = useMemo(() => selected ? getAddedServiceStart(selected) : null, [selected]);
   const availableServices = useMemo(
     () => addServiceOpen && selected
       ? services.filter((service) => !selected.services.some((bookedService) => bookedService.id === service.id))
@@ -391,13 +404,13 @@ export default function BookingWorkspace({ initialView = "board" }) {
       <header className="z-20 shrink-0 border-b border-border bg-card">
         <div className="flex flex-wrap items-center gap-3 px-4 py-3">
           <div className="flex items-center gap-3">
-            <h1 className="text-base font-semibold text-foreground">{board ? "Checkout" : "Calendar"}</h1>
+            <h1 className="text-lg font-semibold text-foreground">Checkout</h1>
             <div className="hidden h-6 w-px bg-border sm:block" />
             <div className="flex items-center rounded-lg border border-border bg-muted/60 p-1">
-              <Button type="button" variant={board ? "secondary" : "ghost"} size="sm" className="h-8" onClick={() => changeView("board")}>
+              <Button type="button" variant={board ? "outline" : "ghost"} size="sm" className="h-8" onClick={() => changeView("board")}>
                 <Kanban className="size-4" /> Board
               </Button>
-              <Button type="button" variant={!board ? "secondary" : "ghost"} size="sm" className="h-8" onClick={() => changeView("calendar")}>
+              <Button type="button" variant={!board ? "outline" : "ghost"} size="sm" className="h-8" onClick={() => changeView("calendar")}>
                 <CalendarDays className="size-4" /> Calendar
               </Button>
             </div>
@@ -407,18 +420,17 @@ export default function BookingWorkspace({ initialView = "board" }) {
             <Button type="button" variant="ghost" size="icon" className="size-8" onClick={() => navigateDate("previous")} aria-label="Previous date">
               <ChevronLeft className="size-4" />
             </Button>
-            <button type="button" className="flex min-w-[145px] items-center justify-center gap-2 px-2 text-sm font-medium" onClick={() => handleDateChange(new Date())}>
-              <CalendarIcon className="size-4 text-muted-foreground" />
-              {isSameDay(selectedDate, new Date()) ? `Today, ${format(selectedDate, "MMM d, yyyy")}` : format(selectedDate, "EEE, MMM d, yyyy")}
+            <button type="button" className="flex min-w-[100px] items-center justify-center gap-2 px-2 text-sm font-medium" onClick={() => handleDateChange(new Date())}>
+              {formatWorkspaceDate(selectedDate, board, calendarView)}
             </button>
             <Button type="button" variant="ghost" size="icon" className="size-8" onClick={() => navigateDate("next")} aria-label="Next date">
               <ChevronRight className="size-4" />
             </Button>
           </div>
 
-          {!board && (
-            <div className="flex items-center gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => handleDateChange(new Date())}>Today</Button>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" size="lg" onClick={() => handleDateChange(new Date())}>Today</Button>
+            {!board && (
               <Select value={calendarView} onValueChange={handleCalendarViewChange}>
                 <SelectTrigger aria-label="Calendar view" className="h-9 w-[120px] bg-background">
                   <SelectValue />
@@ -427,8 +439,8 @@ export default function BookingWorkspace({ initialView = "board" }) {
                   {CALENDAR_VIEWS.map(({ label, value }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
                 </SelectContent>
               </Select>
-            </div>
-          )}
+            )}
+          </div>
 
           <label className="relative min-w-[180px] flex-1 md:max-w-xs">
             <Search className="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -436,7 +448,6 @@ export default function BookingWorkspace({ initialView = "board" }) {
           </label>
 
           <div className="ml-auto flex items-center gap-2">
-            <Users className="size-4 text-muted-foreground" />
             <Select value={staff} onValueChange={setStaff}>
               <SelectTrigger className="h-9 w-[175px] bg-background">
                 <SelectValue placeholder="All professionals" />

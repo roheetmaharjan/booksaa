@@ -1,9 +1,10 @@
 import { prisma } from "@/lib/prisma";
 import { getCurrentSession } from "@/lib/auth";
 import { createCustomerCode, findCustomerDuplicates, getCurrentVendorOrThrow, normalizeEmail, normalizePhone } from "@/lib/customer-crm";
-import { getVendorSettings, zonedDateTimeToDate } from "@/lib/business-settings";
+import { getVendorSettings, getZonedDateParts, getZonedDayBounds, zonedDateTimeToDate } from "@/lib/business-settings";
 import { getEffectivePaymentRequirement, getRequiredDeposit } from "@/lib/public-booking";
 import { roundCurrencyAmount } from "@/lib/booking-deposit";
+import { hasScheduleOverlap } from "@/lib/booking-workspace";
 import { calculateBookingPricing, createBookingPricingSnapshots, getBookingPricingFields, getBookingPricingLine, loadVendorPricingRules } from "@/lib/booking-pricing";
 import { sendPaymentLinkEmail, sendBookingConfirmationEmail } from "@/lib/emails/sendBookingEmails";
 import { BookingStatus } from "@/constants/enums";
@@ -128,15 +129,18 @@ export async function POST(req) {
     if (!requestedStartTime || Number.isNaN(requestedStartTime.getTime())) {
       return Response.json({ error: "The selected business date and time are invalid." }, { status: 400 });
     }
+    if (body.addToBookingId && requestedStartTime < new Date()) {
+      return Response.json({ error: "Additional services must be scheduled for a future time." }, { status: 400 });
+    }
 
     // Fetch details of selected services
-    const services = await prisma.service.findMany({
+    const services = (await prisma.service.findMany({
       where: {
         id: { in: serviceIds },
         vendorId: vendor.id,
       },
       include: { chargeOverrides: true, taxOverrides: true },
-    });
+    })).sort((left, right) => serviceIds.indexOf(left.id) - serviceIds.indexOf(right.id));
 
     if (services.length !== serviceIds.length) {
       return Response.json({ error: "One or more services not found for this business." }, { status: 404 });
@@ -144,6 +148,11 @@ export async function POST(req) {
 
     let existingBooking = null;
     let existingGroupBookings = [];
+    let appointmentLocationId = "";
+    let professional = null;
+    let findBusyProfessionals = null;
+    let candidateProfessionals = [];
+    let additionEndTime = null;
     if (body.addToBookingId) {
       existingBooking = await prisma.bookings.findFirst({
         where: { id: body.addToBookingId, service: { vendorId: vendor.id } },
@@ -156,6 +165,8 @@ export async function POST(req) {
           customerEmail: true,
           customerPhone: true,
           locationId: true,
+          professionalId: true,
+          service: { select: { locationId: true } },
         },
       });
       if (!existingBooking) {
@@ -170,24 +181,100 @@ export async function POST(req) {
           paymentGroupId: existingBooking.paymentGroupId,
           service: { vendorId: vendor.id },
         },
-        select: { serviceId: true, scheduledEnd: true },
+        select: {
+          serviceId: true,
+          paymentGroupId: true,
+          scheduledAt: true,
+          scheduledEnd: true,
+          service: { select: { duration: true, locationId: true } },
+        },
       });
       if (existingGroupBookings.some((booking) => serviceIds.includes(booking.serviceId))) {
         return Response.json({ error: "This service is already part of the appointment." }, { status: 409 });
       }
-      if (existingBooking.locationId && services.some((service) => service.locationId !== existingBooking.locationId)) {
+      appointmentLocationId = existingBooking.locationId || existingBooking.service.locationId;
+      if (body.locationId && body.locationId !== appointmentLocationId) {
+        return Response.json({ error: "Services must be added at the appointment's location." }, { status: 400 });
+      }
+      if (services.some((service) => service.locationId !== appointmentLocationId)) {
         return Response.json({ error: "Services must be at the same location as the appointment." }, { status: 400 });
       }
-      const lastScheduledEnd = existingGroupBookings
-        .map((booking) => booking.scheduledEnd)
-        .filter(Boolean)
-        .sort((left, right) => new Date(right) - new Date(left))[0];
+      const lastScheduledEnd = existingGroupBookings.reduce((latest, booking) => {
+        const scheduledStart = new Date(booking.scheduledAt);
+        const scheduledEnd = booking.scheduledEnd
+          ? new Date(booking.scheduledEnd)
+          : new Date(scheduledStart.getTime() + Number(booking.service.duration || 30) * 60 * 1000);
+        return !latest || scheduledEnd > latest ? scheduledEnd : latest;
+      }, null);
       if (lastScheduledEnd && requestedStartTime < new Date(lastScheduledEnd)) {
         return Response.json({ error: "The added service must start after the appointment's existing services." }, { status: 400 });
       }
       if (body.customerId && body.customerId !== existingBooking.customerId) {
         return Response.json({ error: "The appointment customer cannot be changed while adding a service." }, { status: 400 });
       }
+
+      professional = body.professionalId
+        ? await prisma.professional.findFirst({
+            where: { id: body.professionalId, vendorId: vendor.id, locationId: appointmentLocationId },
+          })
+        : null;
+      if (!professional) {
+        return Response.json({ error: "Choose a professional at this appointment's location." }, { status: 400 });
+      }
+
+      additionEndTime = new Date(
+        requestedStartTime.getTime() + services.reduce((total, service) => total + Number(service.duration || 30), 0) * 60 * 1000,
+      );
+      const startParts = getZonedDateParts(requestedStartTime, vendorSettings.timeZone);
+      const endParts = getZonedDateParts(additionEndTime, vendorSettings.timeZone);
+      const startDate = `${startParts.year}-${startParts.month}-${startParts.day}`;
+      const endDate = `${endParts.year}-${endParts.month}-${endParts.day}`;
+      const startBounds = getZonedDayBounds(startDate, vendorSettings.timeZone);
+      const endBounds = getZonedDayBounds(endDate, vendorSettings.timeZone);
+      if (!startBounds || !endBounds) {
+        return Response.json({ error: "Unable to validate professional availability for this time." }, { status: 400 });
+      }
+
+      candidateProfessionals = await prisma.professional.findMany({
+        where: { vendorId: vendor.id, locationId: appointmentLocationId, status: "ACTIVE" },
+        select: { id: true, name: true },
+      });
+      const candidateIds = candidateProfessionals.map((candidate) => candidate.id);
+      findBusyProfessionals = async (database) => {
+        const scheduledBookings = await database.bookings.findMany({
+          where: {
+            locationId: appointmentLocationId,
+            professionalId: { in: candidateIds },
+            scheduledAt: {
+              gte: new Date(startBounds.start.getTime() - 24 * 60 * 60 * 1000),
+              lt: endBounds.end,
+            },
+            status: { notIn: ["CANCELED", "PAYMENT_EXPIRED", "COMPLETED"] },
+          },
+          select: {
+            paymentGroupId: true,
+            professionalId: true,
+            scheduledAt: true,
+            scheduledEnd: true,
+            service: { select: { duration: true } },
+          },
+        });
+        return scheduledBookings.filter((booking) => {
+          if (booking.paymentGroupId === existingBooking.paymentGroupId) return false;
+          return hasScheduleOverlap(booking, requestedStartTime, additionEndTime);
+        });
+      };
+
+      const busyBookings = await findBusyProfessionals(prisma);
+      const busyProfessionalIds = new Set(busyBookings.map((booking) => booking.professionalId));
+      if (professional.status !== "ACTIVE" || busyProfessionalIds.has(professional.id)) {
+        return Response.json({
+          error: `${professional.name} is unavailable during the selected time. Choose an available professional or select a different date and time.`,
+          code: "PROFESSIONAL_UNAVAILABLE",
+          availableProfessionals: candidateProfessionals.filter((candidate) => !busyProfessionalIds.has(candidate.id)),
+        }, { status: 409 });
+      }
+
     }
 
     // Customer resolution
@@ -224,9 +311,9 @@ export async function POST(req) {
     const customerEmail = existingBooking?.customerEmail || customer?.email || email;
 
     // Fetch professional details if any
-    const professional = body.professionalId
-      ? await prisma.professional.findFirst({ where: { id: body.professionalId, vendorId: vendor.id } })
-      : null;
+    if (!existingBooking && body.professionalId) {
+      professional = await prisma.professional.findFirst({ where: { id: body.professionalId, vendorId: vendor.id } });
+    }
 
     const paymentOption = existingBooking ? "pay_later" : body.paymentOption || "pay_later";
     const pricingChannel = ["collect_now_card", "send_link"].includes(paymentOption) ? "ONLINE" : "IN_PERSON";
@@ -303,81 +390,119 @@ export async function POST(req) {
       paymentMethod = null;
     }
 
-    // Sequential booking creation
-    let currentStartTime = requestedStartTime;
-    const createdBookings = [];
+    const creationResult = await prisma.$transaction(async (transaction) => {
+      if (existingBooking) {
+        const latestBooking = await transaction.bookings.findUnique({
+          where: { id: existingBooking.id },
+          select: { status: true },
+        });
+        if (!latestBooking || ["COMPLETED", "CANCELED", "PAYMENT_EXPIRED"].includes(latestBooking.status)) {
+          return { error: "A service cannot be added to this appointment." };
+        }
 
-    for (let i = 0; i < services.length; i++) {
-      const svc = services[i];
-      const servicePaymentInfo = servicesPaymentInfo.find((item) => item.serviceId === svc.id);
-      const duration = svc.duration || 30;
-      const scheduledEnd = new Date(currentStartTime.getTime() + duration * 60 * 1000);
+        const latestGroupBookings = await transaction.bookings.findMany({
+          where: { paymentGroupId, service: { vendorId: vendor.id } },
+          select: { serviceId: true },
+        });
+        if (latestGroupBookings.some((booking) => serviceIds.includes(booking.serviceId))) {
+          return { error: "This service is already part of the appointment." };
+        }
 
-      const collectNow = paymentOption === "collect_now_cash" || paymentOption === "collect_now_card";
-      const svcPaidAmount = collectNow
-        ? totalDepositRequired > 0
-          ? servicePaymentInfo.depositRequired
-          : servicePaymentInfo.price
-        : 0;
-      const svcRemainingBalance = roundCurrencyAmount(Math.max(0, servicePaymentInfo.price - svcPaidAmount), vendorSettings.currencyCode);
-      const svcPaymentStatus = svcPaidAmount >= servicePaymentInfo.price
-        ? "PAID"
-        : svcPaidAmount > 0
-          ? "PARTIALLY_PAID"
-          : "UNPAID";
+        const currentBusyBookings = await findBusyProfessionals(transaction);
+        const currentBusyProfessionalIds = new Set(currentBusyBookings.map((booking) => booking.professionalId));
+        const currentProfessional = await transaction.professional.findFirst({
+          where: { id: professional.id, vendorId: vendor.id, locationId: appointmentLocationId, status: "ACTIVE" },
+          select: { id: true },
+        });
+        if (!currentProfessional || currentBusyProfessionalIds.has(professional.id)) {
+          return {
+            unavailable: true,
+            availableProfessionals: candidateProfessionals.filter((candidate) => !currentBusyProfessionalIds.has(candidate.id)),
+          };
+        }
+      }
 
-      // Format start and end time strings (HH:mm)
-      const startTimeStr = formatTimeInTimeZone(currentStartTime, vendorSettings.timeZone);
-      const endTimeStr = formatTimeInTimeZone(scheduledEnd, vendorSettings.timeZone);
+      const createdBookings = [];
+      let currentStartTime = requestedStartTime;
 
-      const booking = await prisma.$transaction(async (transaction) => {
+      for (let i = 0; i < services.length; i++) {
+        const svc = services[i];
+        const servicePaymentInfo = servicesPaymentInfo.find((item) => item.serviceId === svc.id);
+        const duration = svc.duration || 30;
+        const scheduledEnd = new Date(currentStartTime.getTime() + duration * 60 * 1000);
+
+        const collectNow = paymentOption === "collect_now_cash" || paymentOption === "collect_now_card";
+        const svcPaidAmount = collectNow
+          ? totalDepositRequired > 0
+            ? servicePaymentInfo.depositRequired
+            : servicePaymentInfo.price
+          : 0;
+        const svcRemainingBalance = roundCurrencyAmount(Math.max(0, servicePaymentInfo.price - svcPaidAmount), vendorSettings.currencyCode);
+        const svcPaymentStatus = svcPaidAmount >= servicePaymentInfo.price
+          ? "PAID"
+          : svcPaidAmount > 0
+            ? "PARTIALLY_PAID"
+            : "UNPAID";
+
+        const startTimeStr = formatTimeInTimeZone(currentStartTime, vendorSettings.timeZone);
+        const endTimeStr = formatTimeInTimeZone(scheduledEnd, vendorSettings.timeZone);
         const created = await transaction.bookings.create({
           data: {
-          date: currentStartTime,
-          scheduledAt: currentStartTime,
-          scheduledEnd: scheduledEnd,
-          startTime: startTimeStr,
-          endTime: endTimeStr,
-          userId: session.id,
-          serviceId: svc.id,
-          locationId: body.locationId || svc.locationId || null,
-          professionalId: body.professionalId || null,
-          customerId: existingBooking?.customerId || customer?.id || null,
-          customerName,
-          customerEmail,
-          customerPhone: phone,
-          notes: body.notes || null,
-          status: targetBookingStatus,
-          paymentRequirement: servicePaymentInfo.paymentRequirement,
-          paymentAmount: servicePaymentInfo.price,
-          depositAmount: servicePaymentInfo.depositRequired,
-          ...getBookingPricingFields(pricing, servicePaymentInfo.pricingLine),
-          paymentStatus: svcPaymentStatus,
-          paidAmount: svcPaidAmount,
-          remainingBalance: svcRemainingBalance,
-          stripePaymentIntentId,
-          paymentLink,
-          paymentLinkExpiresAt,
-          paymentGroupId,
-          payments: svcPaidAmount > 0 ? {
-            create: {
-              amount: svcPaidAmount,
-              method: paymentMethod,
-              type: svcPaidAmount < servicePaymentInfo.price ? "DEPOSIT" : "BALANCE",
-              status: "PAID",
-            },
-          } : undefined,
+            date: currentStartTime,
+            scheduledAt: currentStartTime,
+            scheduledEnd,
+            startTime: startTimeStr,
+            endTime: endTimeStr,
+            userId: session.id,
+            serviceId: svc.id,
+            locationId: appointmentLocationId || body.locationId || svc.locationId || null,
+            professionalId: body.professionalId || null,
+            customerId: existingBooking?.customerId || customer?.id || null,
+            customerName,
+            customerEmail,
+            customerPhone: phone,
+            notes: body.notes || null,
+            status: targetBookingStatus,
+            paymentRequirement: servicePaymentInfo.paymentRequirement,
+            paymentAmount: servicePaymentInfo.price,
+            depositAmount: servicePaymentInfo.depositRequired,
+            ...getBookingPricingFields(pricing, servicePaymentInfo.pricingLine),
+            paymentStatus: svcPaymentStatus,
+            paidAmount: svcPaidAmount,
+            remainingBalance: svcRemainingBalance,
+            stripePaymentIntentId,
+            paymentLink,
+            paymentLinkExpiresAt,
+            paymentGroupId,
+            payments: svcPaidAmount > 0 ? {
+              create: {
+                amount: svcPaidAmount,
+                method: paymentMethod,
+                type: svcPaidAmount < servicePaymentInfo.price ? "DEPOSIT" : "BALANCE",
+                status: "PAID",
+              },
+            } : undefined,
           },
         });
         await createBookingPricingSnapshots(transaction, created.id, servicePaymentInfo.pricingLine);
-        return created;
-      });
+        createdBookings.push(created);
+        currentStartTime = scheduledEnd;
+      }
 
-      createdBookings.push(booking);
+      return { bookings: createdBookings };
+    });
 
-      // Advance time for next service
-      currentStartTime = scheduledEnd;
+    if (creationResult.error) {
+      return Response.json({ error: creationResult.error }, { status: 409 });
     }
+    if (creationResult.unavailable) {
+      return Response.json({
+        error: `${professional.name} is unavailable during the selected time. Choose an available professional or select a different date and time.`,
+        code: "PROFESSIONAL_UNAVAILABLE",
+        availableProfessionals: creationResult.availableProfessionals,
+      }, { status: 409 });
+    }
+    const createdBookings = creationResult.bookings;
 
     // Handle notifications / emails
     const bookingDetailsForEmail = createdBookings.map((booking) => {
