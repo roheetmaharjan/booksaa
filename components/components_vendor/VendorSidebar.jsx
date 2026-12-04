@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { BarChart3, CalendarClock, Check, ChevronDown, HelpCircle, Home, MapPin, Scissors, Settings, Store, Users, Contact,Grid2x2Check } from "lucide-react";
+import { BarChart3, CalendarClock, Check, ChevronDown, HelpCircle, Home, MapPin, Scissors, Settings, Store, Users, Contact, Grid2x2Check, FileText } from "lucide-react";
 import { BellIcon, CreditCardIcon, RocketLaunchIcon, SignOutIcon, UserCircleIcon } from "@phosphor-icons/react";
 import { signOut } from "@/lib/auth-client";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarRail } from "@/components/ui/sidebar";
@@ -46,6 +46,7 @@ export function VendorSidebar({ startTransition }) {
       { title: "Services", url: `${businessBasePath}/services`, icon: Scissors },
       { title: "Professionals", url: `${businessBasePath}/professionals`, icon: Users },
       { title: "Customers", url: `${businessBasePath}/customers`, icon: Contact },
+      { title: "Forms", url: `${businessBasePath}/forms`, icon: FileText },
     ],
     [businessBasePath],
   );

@@ -49,7 +49,12 @@ const items = [
     title: "Plans",
     url: "/admin/settings/plans",
     icon: FileTextIcon,
-  }
+  },
+  {
+    title: "Add-ons",
+    url: "/admin/settings/addons",
+    icon: FileTextIcon,
+  },
 ];
 
 export function SettingsSidebar({startTransition}) {

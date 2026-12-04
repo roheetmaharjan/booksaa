@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { prisma } from '@/lib/prisma';
 import { getStripeAccount } from '@/lib/stripe-client';
+import { activateVendorAddOn } from '@/lib/addons';
 
 export async function POST(request) {
   try {
@@ -73,6 +74,38 @@ async function handlePaymentIntentSucceeded(paymentIntent) {
     const vendorId = paymentIntent.metadata?.vendorId;
     if (!vendorId) return;
 
+    if (paymentIntent.metadata?.purpose === 'addon_activation') {
+      const vendorAddOnId = paymentIntent.metadata?.vendorAddOnId;
+      if (!vendorAddOnId) throw new Error('Add-on payment intent is missing its subscription ID.');
+      const vendorAddOn = await prisma.vendorAddOn.findUnique({ where: { id: vendorAddOnId } });
+      if (!vendorAddOn) throw new Error('Add-on payment intent references a missing subscription.');
+      const existingAddOnPayment = await prisma.subscriptionPaymentHistory.findFirst({
+        where: { stripePaymentIntentId: paymentIntent.id },
+      });
+      if (existingAddOnPayment) {
+        await prisma.subscriptionPaymentHistory.update({
+          where: { id: existingAddOnPayment.id },
+          data: { status: 'SUCCEEDED', amount: paymentIntent.amount / 100, chargedAt: new Date(paymentIntent.created * 1000), nextRetryAt: null },
+        });
+      } else {
+        await prisma.subscriptionPaymentHistory.create({
+          data: {
+            vendorId,
+            vendorAddOnId: vendorAddOnId,
+            type: 'ADDON_PRORATION',
+            amount: paymentIntent.amount / 100,
+            currency: paymentIntent.currency.toUpperCase(),
+            stripePaymentIntentId: paymentIntent.id,
+            status: 'SUCCEEDED',
+            chargedAt: new Date(paymentIntent.created * 1000),
+          },
+        });
+      }
+      if (vendorAddOn.status === 'INACTIVE') return;
+      await activateVendorAddOn(vendorAddOnId, { paymentIntentId: paymentIntent.id });
+      return;
+    }
+
     console.log(`Payment succeeded for vendor ${vendorId}`);
 
     // Update payment history if not already updated
@@ -95,6 +128,7 @@ async function handlePaymentIntentSucceeded(paymentIntent) {
     }
   } catch (error) {
     console.error('Error handling payment succeeded:', error);
+    if (paymentIntent.metadata?.purpose === 'addon_activation') throw error;
   }
 }
 
@@ -102,6 +136,35 @@ async function handlePaymentIntentFailed(paymentIntent) {
   try {
     const vendorId = paymentIntent.metadata?.vendorId;
     if (!vendorId) return;
+
+    if (paymentIntent.metadata?.purpose === 'addon_activation') {
+      const vendorAddOnId = paymentIntent.metadata?.vendorAddOnId;
+      if (vendorAddOnId) {
+        await prisma.vendorAddOn.updateMany({
+          where: { id: vendorAddOnId, status: 'PENDING' },
+          data: { status: 'FAILED', stripePaymentIntentId: paymentIntent.id },
+        });
+      }
+      const existing = await prisma.subscriptionPaymentHistory.findFirst({
+        where: { stripePaymentIntentId: paymentIntent.id },
+      });
+      if (!existing) {
+        await prisma.subscriptionPaymentHistory.create({
+          data: {
+            vendorId,
+            vendorAddOnId,
+            type: 'ADDON_PRORATION',
+            amount: paymentIntent.amount / 100,
+            currency: paymentIntent.currency.toUpperCase(),
+            stripePaymentIntentId: paymentIntent.id,
+            status: 'FAILED',
+            nextRetryAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+            failureMessage: paymentIntent.last_payment_error?.message || 'Payment declined',
+          },
+        });
+      }
+      return;
+    }
 
     console.log(`Payment failed for vendor ${vendorId}`);
 
@@ -119,6 +182,7 @@ async function handlePaymentIntentFailed(paymentIntent) {
     });
   } catch (error) {
     console.error('Error handling payment failed:', error);
+    if (paymentIntent.metadata?.purpose === 'addon_activation') throw error;
   }
 }
 

@@ -1,44 +1,111 @@
 "use client";
 
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import AdminLayout from "@/app/admin/layout";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useState } from "react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 
 export default function FormsPage() {
-  const [opening, setOpening] = useState(false);
+  const [businesses, setBusinesses] = useState([]);
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const openBuilder = async () => {
-    setOpening(true);
-    setError("");
-    try {
-      const response = await fetch("/api/integrations/forms/session", { method: "POST" });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Unable to open the form builder.");
-      if (!result.data?.url) throw new Error("Form Service did not return a builder URL.");
-      window.location.assign(result.data.url);
-    } catch (requestError) {
-      setError(requestError.message || "Unable to connect to Form Service.");
-      setOpening(false);
-    }
-  };
+  useEffect(() => {
+    let active = true;
+    fetch("/api/integrations/forms/businesses", { cache: "no-store" })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Unable to load business forms.");
+        if (active) setBusinesses(data.businesses || []);
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message || "Unable to load business forms.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  const filteredBusinesses = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return businesses;
+    return businesses.filter((business) =>
+      [business.name, business.user?.email].some((value) => value?.toLowerCase().includes(query)),
+    );
+  }, [businesses, search]);
+  const totalForms = businesses.reduce((total, business) => total + business.forms.length, 0);
 
   return (
     <AdminLayout>
-      <div className="container-fluid py-6">
-        <h1 className="page-title">Forms</h1>
-        <p className="mt-2 text-gray-600">
-          Create, edit, publish, and manage Booksaa forms in the Form Service builder.
-        </p>
-        <div className="mt-6 rounded-lg border bg-white p-6">
-          <h2 className="text-lg font-semibold">Form builder</h2>
-          <p className="mt-2 text-sm text-gray-600">
-            Your forms are isolated to the Booksaa partner account configured for this connection.
-          </p>
-          <Button className="mt-4" onClick={openBuilder} disabled={opening}>
-            {opening ? "Connecting..." : "Open form builder"}
-          </Button>
-          {error && <p className="mt-3 text-sm text-red-600" role="alert">{error}</p>}
+      <div className="container-fluid space-y-6 py-6">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div>
+            <h1 className="page-title">Business Forms</h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Forms are grouped by business and scoped to that vendor&apos;s Form Service workspace.
+            </p>
+          </div>
+          <div className="flex gap-2 text-sm">
+            <Badge variant="outline">{businesses.length} businesses</Badge>
+            <Badge variant="outline">{totalForms} forms</Badge>
+          </div>
+        </div>
+
+        <Input
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Search businesses by name or email"
+          aria-label="Search businesses"
+          className="max-w-md bg-white"
+        />
+
+        {loading && <p className="text-sm text-muted-foreground">Loading business forms...</p>}
+        {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</p>}
+        {!loading && !error && filteredBusinesses.length === 0 && (
+          <Card><CardContent className="py-10 text-center text-sm text-muted-foreground">No businesses match your search.</CardContent></Card>
+        )}
+
+        <div className="space-y-4">
+          {filteredBusinesses.map((business) => (
+            <Card key={business.id}>
+              <CardHeader className="flex flex-row items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <CardTitle>{business.name}</CardTitle>
+                  <CardDescription className="mt-1">{business.user?.email || "No owner email"}</CardDescription>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <Badge variant="outline">{business.error ? "Unavailable" : `${business.forms.length} forms`}</Badge>
+                  <Button asChild size="sm" variant="outline">
+                    <Link href={`/admin/businesses/${business.id}?tab=forms`}>Business details</Link>
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent>
+                {business.error ? (
+                  <p role="status" className="text-sm text-amber-700">{business.error}</p>
+                ) : business.forms.length ? (
+                  <div className="divide-y rounded-md border">
+                    {business.forms.map((form) => (
+                      <div key={form.id || form._id} className="flex flex-wrap items-center justify-between gap-3 p-3">
+                        <div>
+                          <p className="font-medium">{form.name || form.title || "Untitled form"}</p>
+                          {form.updatedAt && <p className="text-xs text-muted-foreground">Updated {new Date(form.updatedAt).toLocaleDateString()}</p>}
+                        </div>
+                        <Badge variant="outline">{form.status || (form.published ? "Published" : "Draft")}</Badge>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">No forms are available for this business.</p>
+                )}
+              </CardContent>
+            </Card>
+          ))}
         </div>
       </div>
     </AdminLayout>

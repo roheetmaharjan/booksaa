@@ -48,7 +48,7 @@ export async function GET(req) {
       return NextResponse.json({ exists: !!user });
     }
 
-    const [categories, plans, professionalRoles] = await Promise.all([
+    const [categories, plans, professionalRoles, addOns] = await Promise.all([
       prisma.category.findMany({
         orderBy: { name: "asc" },
         select: { id: true, name: true },
@@ -72,9 +72,13 @@ export async function GET(req) {
         orderBy: { name: "asc" },
         select: { id: true, name: true },
       }),
+      prisma.addOn.findMany({
+        where: { key: "forms", featureAvailable: true, availableForPurchase: true },
+        select: { id: true, key: true, name: true, monthlyPrice: true, isFree: true },
+      }),
     ]);
 
-    return NextResponse.json({ categories, plans, professionalRoles });
+    return NextResponse.json({ categories, plans, professionalRoles, addOns });
   } catch (error) {
     console.error("Business signup options failed:", error);
     return NextResponse.json(
@@ -132,6 +136,16 @@ export async function POST(req) {
 
     if (!plan) {
       return NextResponse.json({ error: "Plan not found." }, { status: 400 });
+    }
+
+    let selectedFormsAddOn = null;
+    if (body.formsAddonEnabled) {
+      selectedFormsAddOn = await prisma.addOn.findFirst({
+        where: { key: "forms", featureAvailable: true, availableForPurchase: true },
+      });
+      if (!selectedFormsAddOn) {
+        return NextResponse.json({ error: "The Forms add-on is not currently available." }, { status: 400 });
+      }
     }
 
     const category = await prisma.category.findUnique({
@@ -214,6 +228,17 @@ export async function POST(req) {
         locationCount: subscriptionLocationLimit,
         professionalCount: subscriptionProfessionalLimit,
       });
+      const vendorAddOn = selectedFormsAddOn && !selectedFormsAddOn.isFree
+        ? await tx.vendorAddOn.create({
+          data: {
+            vendorId: vendor.id,
+            addOnId: selectedFormsAddOn.id,
+            status: "PENDING",
+            complimentary: false,
+            monthlyPrice: selectedFormsAddOn.monthlyPrice,
+          },
+        })
+        : null;
 
       const location = await tx.location.create({
         data: {
@@ -308,8 +333,17 @@ export async function POST(req) {
         ...hourCreates,
       ]);
 
-      return { user, vendor, location, subscription };
+      return { user, vendor, location, subscription, vendorAddOn, formsAddonSelected: Boolean(selectedFormsAddOn) };
     });
+
+    if (selectedFormsAddOn?.isFree) {
+      try {
+        const { provisionFormServiceVendor } = await import("@/lib/form-service");
+        await provisionFormServiceVendor({ ...result.vendor, user: result.user }, true);
+      } catch (provisionError) {
+        console.error("Forms workspace provisioning after signup failed:", provisionError);
+      }
+    }
 
     try {
       await sendWelcomeEmail(
@@ -338,6 +372,7 @@ export async function POST(req) {
         subscriptionId: result.subscription.id,
         subscriptionProfessionalLimit,
         subscriptionLocationLimit,
+        formsAddonEnabled: result.formsAddonSelected,
       },
       trial: {
         active: hasTrial,

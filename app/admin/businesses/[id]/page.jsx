@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { ArrowCircleLeftIcon } from "@phosphor-icons/react";
 import { UsersLayout } from "@/app/admin/layout";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -15,6 +15,8 @@ import ServiceList from "@/components/common/ServiceList";
 import ProfessionalList from "@/components/common/ProfessionalList";
 import { toast } from "sonner";
 import BusinessHours from "@/components/common/BusinessHour";
+import BusinessAddOns from "@/components/admin/BusinessAddOns";
+import BusinessFormsPanel from "@/components/admin/BusinessFormsPanel";
 import {
   Select,
   SelectContent,
@@ -25,6 +27,7 @@ import {
 
 export default function VendorDetail() {
   const { id: vendorId } = useParams();
+  const searchParams = useSearchParams();
   const [vendor, setVendor] = useState(null);
   const [loading, setLoading] = useState(true);
   const [editLoading, setEditLoading] = useState(false);
@@ -116,7 +119,7 @@ export default function VendorDetail() {
               <Button onClick={() => handleEditClick(vendor.id)} variant="outline" >Edit Profile</Button>
             </div>
           </div>
-          <Tabs defaultValue="detail">
+          <Tabs defaultValue={searchParams.get("tab") || "detail"}>
             <TabsList>
               <TabsTrigger value="detail">Detail</TabsTrigger>
               <TabsTrigger value="services">Services</TabsTrigger>
@@ -124,6 +127,8 @@ export default function VendorDetail() {
               <TabsTrigger value="businesshours">Business Hours</TabsTrigger>
               <TabsTrigger value="photos">Photos</TabsTrigger>
               <TabsTrigger value="reviews">Reviews</TabsTrigger>
+              <TabsTrigger value="addons">Add-ons</TabsTrigger>
+              <TabsTrigger value="forms">Forms</TabsTrigger>
             </TabsList>
             {vendor.locations?.length > 0 && (
               <div className="my-4 max-w-sm">
@@ -340,6 +345,8 @@ export default function VendorDetail() {
             </TabsContent>
             <TabsContent value="photos">Coming Soon</TabsContent>
             <TabsContent value="reviews">Review Comming Soon</TabsContent>
+            <TabsContent value="addons"><BusinessAddOns vendorId={vendor.id} /></TabsContent>
+            <TabsContent value="forms"><BusinessFormsPanel vendorId={vendor.id} /></TabsContent>
           </Tabs>
         </>
       ) : (

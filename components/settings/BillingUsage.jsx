@@ -10,6 +10,7 @@ import UpgradeButton from "@/components/business/UpgradeButton";
 import { api } from "@/utils/api";
 import { AlertTriangle, CreditCard, MapPin, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
+import BusinessAddOnsBilling from "@/components/settings/BusinessAddOnsBilling";
 
 export default function BillingUsage() {
   const [data, setData] = useState(null); // raw API response { vendorId, vendor }
@@ -257,10 +258,11 @@ export default function BillingUsage() {
               </div>
             </CardContent>
           </Card>
+          <BusinessAddOnsBilling hasPaymentMethod={paymentMethods.length > 0} />
         </div>
         <div className="col-span-12 lg:col-span-5 flex flex-col gap-5">
           {/* ── Payment Methods ──────────────────────────────────────────────────── */}
-          <Card className="card">
+          <Card className="card" id="payment-methods">
             <CardHeader>
               <CardTitle className="card-title">Payment Methods</CardTitle>
               <CardDescription>Manage your saved payment methods</CardDescription>
@@ -324,18 +326,6 @@ export default function BillingUsage() {
           </Card>
         </div>
       </div>
-      {/* ── Billing History ──────────────────────────────────────────────────── */}
-      <Card className="card">
-        <CardHeader>
-          <CardTitle className="card-title">Billing History</CardTitle>
-          <CardDescription>Your recent transactions</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="text-center py-12 text-gray-500">
-            <p>No Billing History</p>
-          </div>
-        </CardContent>
-      </Card>
     </>
   );
 }
