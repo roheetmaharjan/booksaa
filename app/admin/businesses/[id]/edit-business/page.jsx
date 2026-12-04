@@ -17,6 +17,8 @@ import ServiceList from "@/components/common/ServiceList";
 import ProfessionalList from "@/components/common/ProfessionalList";
 import BusinessHours from "@/components/common/BusinessHour";
 import UsageAndBilling from "@/components/common/UsageAndBilling";
+import BusinessAddOns from "@/components/admin/BusinessAddOns";
+import BusinessFormsPanel from "@/components/admin/BusinessFormsPanel";
 import AddLocation from "@/components/modals/AddLocation";
 import AddProfessional from "@/components/modals/AddProfessional";
 import AddProfessionalAddon from "@/components/modals/AddProfessionalAddon";
@@ -329,6 +331,8 @@ export default function EditVendor() {
               <TabsTrigger value="businesshours">Business Hours</TabsTrigger>
               <TabsTrigger value="location">Business Location</TabsTrigger>
               <TabsTrigger value="usage">Usage & Add-ons</TabsTrigger>
+              <TabsTrigger value="addons">Add-ons</TabsTrigger>
+              <TabsTrigger value="forms">Forms</TabsTrigger>
             </TabsList>
 
             {/* Detail */}
@@ -532,6 +536,12 @@ export default function EditVendor() {
                     : null
                 }
               />
+            </TabsContent>
+            <TabsContent value="addons">
+              <BusinessAddOns vendorId={form.id} />
+            </TabsContent>
+            <TabsContent value="forms">
+              <BusinessFormsPanel vendorId={form.id} />
             </TabsContent>
           </Tabs>
 

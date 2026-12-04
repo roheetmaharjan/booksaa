@@ -50,7 +50,7 @@ FORM_SERVICE_PARTNER_CLIENT_ID=<Booksaa partner client ID>
 FORM_SERVICE_PARTNER_CLIENT_SECRET=<Booksaa partner client secret>
 ```
 
-In the Form Service platform admin, generate the Booksaa partner API credentials, enable API access, and ensure the partner has enabled access and an eligible subscription. Copy the client ID and one-time client secret into Booksaa's private environment, then restart both apps. The Form Service derives the tenant ID from the credential; do not configure or send `X-Company-Id` from Booksaa.
+In the Form Service platform admin, generate the Booksaa partner API credentials, enable API access, and ensure the partner has enabled access and an eligible subscription. Copy the client ID and one-time client secret into Booksaa's private environment, then restart both apps. Booksaa provisions each vendor through `/api/v1/workspaces`, associates the vendor through `externalVendorId`, and passes the returned workspace ID in `X-Company-Id` when accessing that vendor's forms. No separate tenant ID environment variable is needed.
 
 Set `FORM_SERVICE_PUBLIC_URL` in the Form Service to its browser-accessible URL. Use HTTPS for deployed environments. The Booksaa integration keeps partner credentials on the server and creates a short-lived builder session for the signed-in Booksaa administrator.
 

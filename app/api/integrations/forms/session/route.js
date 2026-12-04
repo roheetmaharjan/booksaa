@@ -30,19 +30,12 @@ export async function POST() {
       prisma.addOn.findFirst({ where: { key: "forms", isFree: true, featureAvailable: true } }),
     ]);
     if (!activeAddOn && !freeForms) throw new FormServiceIntegrationError("The Forms add-on is not active for this business.", 403);
-    await provisionFormServiceVendor(vendor, true);
-    const tenantId = process.env.FORM_SERVICE_TENANT_ID;
-    if (!tenantId) throw new FormServiceIntegrationError("FORM_SERVICE_TENANT_ID is not configured.", 503);
+    const workspace = await provisionFormServiceVendor(vendor, true);
     return await requestFormService("/api/v1/sessions", {
       session,
       method: "POST",
-      body: {
-        kind: "builder",
-        vendorId: vendor.id,
-        whiteLabelId: tenantId,
-        vendorName: vendor.name,
-        email: vendor.user.email,
-      },
+      headers: { "X-Company-Id": workspace.id },
+      body: { kind: "builder" },
     });
   } catch (error) {
     if (!(error instanceof FormServiceIntegrationError)) {

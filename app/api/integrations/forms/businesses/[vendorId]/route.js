@@ -1,6 +1,11 @@
 import { getCurrentSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { FormServiceIntegrationError, provisionFormServiceVendor, requestFormService } from "@/lib/form-service";
+import {
+  findFormServiceWorkspace,
+  FormServiceIntegrationError,
+  provisionFormServiceVendor,
+  requestFormService,
+} from "@/lib/form-service";
 
 export async function GET(_request, { params }) {
   try {
@@ -22,13 +27,14 @@ export async function GET(_request, { params }) {
       ]);
       if (!activeAddOn && !freeForms) throw new FormServiceIntegrationError("The Forms add-on is not active for this business.", 403);
     }
-    if (session.role === "VENDOR") await provisionFormServiceVendor(vendor, true);
-
-    const tenantId = process.env.FORM_SERVICE_TENANT_ID;
-    if (!tenantId) throw new FormServiceIntegrationError("FORM_SERVICE_TENANT_ID is not configured.", 503);
-    const basePath = (process.env.FORM_SERVICE_VENDOR_FORMS_PATH || "/api/v1/vendors").replace(/\/+$/, "");
-    const path = `${basePath}/${encodeURIComponent(vendorId)}/forms?whiteLabelId=${encodeURIComponent(tenantId)}`;
-    return await requestFormService(path, { session });
+    const workspace = session.role === "VENDOR"
+      ? await provisionFormServiceVendor(vendor, true)
+      : await findFormServiceWorkspace(vendorId);
+    if (!workspace) return Response.json({ data: [] });
+    return await requestFormService("/api/v1/forms", {
+      session,
+      headers: { "X-Company-Id": workspace.id },
+    });
   } catch (error) {
     if (!(error instanceof FormServiceIntegrationError)) console.error("Failed to load business forms:", error);
     return Response.json(

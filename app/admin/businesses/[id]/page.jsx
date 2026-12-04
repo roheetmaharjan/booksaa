@@ -15,8 +15,6 @@ import ServiceList from "@/components/common/ServiceList";
 import ProfessionalList from "@/components/common/ProfessionalList";
 import { toast } from "sonner";
 import BusinessHours from "@/components/common/BusinessHour";
-import BusinessAddOns from "@/components/admin/BusinessAddOns";
-import BusinessFormsPanel from "@/components/admin/BusinessFormsPanel";
 import {
   Select,
   SelectContent,
@@ -33,11 +31,18 @@ export default function VendorDetail() {
   const [editLoading, setEditLoading] = useState(false);
   const [selectedLocationId, setSelectedLocationId] = useState("");
   const router = useRouter();
+  const requestedTab = searchParams.get("tab");
   const ownerEmail = vendor?.user?.email || "";
   const ownerName = [vendor?.user?.firstname, vendor?.user?.lastname]
     .filter(Boolean)
     .join(" ");
   const billing = vendor?.billingSummary;
+
+  useEffect(() => {
+    if (vendorId && (requestedTab === "addons" || requestedTab === "forms")) {
+      router.replace(`/admin/businesses/${vendorId}/edit-business?tab=${requestedTab}`);
+    }
+  }, [requestedTab, router, vendorId]);
 
   const handleResend = async (email) => {
     try {
@@ -119,7 +124,7 @@ export default function VendorDetail() {
               <Button onClick={() => handleEditClick(vendor.id)} variant="outline" >Edit Profile</Button>
             </div>
           </div>
-          <Tabs defaultValue={searchParams.get("tab") || "detail"}>
+          <Tabs defaultValue={requestedTab === "addons" || requestedTab === "forms" ? "detail" : requestedTab || "detail"}>
             <TabsList>
               <TabsTrigger value="detail">Detail</TabsTrigger>
               <TabsTrigger value="services">Services</TabsTrigger>
@@ -127,8 +132,6 @@ export default function VendorDetail() {
               <TabsTrigger value="businesshours">Business Hours</TabsTrigger>
               <TabsTrigger value="photos">Photos</TabsTrigger>
               <TabsTrigger value="reviews">Reviews</TabsTrigger>
-              <TabsTrigger value="addons">Add-ons</TabsTrigger>
-              <TabsTrigger value="forms">Forms</TabsTrigger>
             </TabsList>
             {vendor.locations?.length > 0 && (
               <div className="my-4 max-w-sm">
@@ -345,8 +348,6 @@ export default function VendorDetail() {
             </TabsContent>
             <TabsContent value="photos">Coming Soon</TabsContent>
             <TabsContent value="reviews">Review Comming Soon</TabsContent>
-            <TabsContent value="addons"><BusinessAddOns vendorId={vendor.id} /></TabsContent>
-            <TabsContent value="forms"><BusinessFormsPanel vendorId={vendor.id} /></TabsContent>
           </Tabs>
         </>
       ) : (

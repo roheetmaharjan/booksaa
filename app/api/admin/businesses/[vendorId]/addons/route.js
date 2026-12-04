@@ -88,22 +88,26 @@ export async function POST(request, { params }) {
       const { amount: proratedAmount } = calculateAddonProration(monthlyPrice, cycleEnd, duration);
       const amount = Math.round(proratedAmount * 100);
       if (amount > 0) {
-        const previousFailure = await prisma.subscriptionPaymentHistory.findFirst({
-          where: { vendorAddOnId: addOnSub.id, status: "FAILED" },
-          orderBy: { createdAt: "desc" },
-          select: { retryCount: true },
-        });
         const stripe = await getStripeClient();
-        paymentIntent = await stripe.paymentIntents.create({
-          amount,
-          currency: "usd",
-          customer: vendor.stripeCustomerId,
-          payment_method: method.stripePaymentMethodId,
-          confirm: true,
-          off_session: true,
-          description: `${addOn.name} add-on prorated charge`,
-          metadata: { purpose: "addon_activation", vendorId, vendorAddOnId: addOnSub.id, addOnId, adminGranted: "true" },
-        }, { idempotencyKey: `booksaa-admin-addon-${vendorId}-${addOnId}-${cycleEnd.toISOString()}-${previousFailure ? previousFailure.retryCount + 1 : 0}` });
+        if (existing?.status === "PENDING" && existing.stripePaymentIntentId) {
+          paymentIntent = await stripe.paymentIntents.retrieve(existing.stripePaymentIntentId);
+        } else {
+          const previousFailure = await prisma.subscriptionPaymentHistory.findFirst({
+            where: { vendorAddOnId: addOnSub.id, status: "FAILED" },
+            orderBy: { createdAt: "desc" },
+            select: { retryCount: true },
+          });
+          paymentIntent = await stripe.paymentIntents.create({
+            amount,
+            currency: "usd",
+            customer: vendor.stripeCustomerId,
+            payment_method: method.stripePaymentMethodId,
+            confirm: true,
+            off_session: true,
+            description: `${addOn.name} add-on prorated charge`,
+            metadata: { purpose: "addon_activation", vendorId, vendorAddOnId: addOnSub.id, addOnId, adminGranted: "true" },
+          }, { idempotencyKey: `booksaa-admin-addon-${vendorId}-${addOnId}-${cycleEnd.toISOString()}-${previousFailure ? previousFailure.retryCount + 1 : 0}` });
+        }
         if (paymentIntent.status !== "succeeded") {
           return NextResponse.json({ error: `Payment is ${paymentIntent.status}; add-on was not activated.` }, { status: 402 });
         }
@@ -115,7 +119,7 @@ export async function POST(request, { params }) {
               subscriptionId: subscription?.id,
               vendorAddOnId: addOnSub.id,
               type: "ADDON_PRORATION",
-              amount: amount / 100,
+              amount: paymentIntent.amount / 100,
               currency: "USD",
               stripePaymentIntentId: paymentIntent.id,
               status: "SUCCEEDED",
