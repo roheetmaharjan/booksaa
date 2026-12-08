@@ -143,6 +143,7 @@ export function CustomerProfile({ customer, noteContent, setNoteContent, addNote
           initialStart={bookingStart}
           initialProfessionalId={bookingProfessionalId}
           initialCustomer={customer}
+          settingsSlug={vendor?.slug || ""}
           professionals={professionals}
           services={services}
           // onNewCustomer={() => setCustomerCreateOpen(true)}

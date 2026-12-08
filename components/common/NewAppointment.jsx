@@ -125,7 +125,7 @@ function ServiceCard({ service, selected, onSelect, currencyCode }) {
 
 // ─── main component ───────────────────────────────────────────────────────────
 
-export default function NewAppointment({ open, onOpenChange, onBookingSuccess, initialStart, initialProfessionalId, professionals = [], services = [], initialCustomer, initialPaymentSettings, addToBookingId }) {
+export default function NewAppointment({ open, onOpenChange, onBookingSuccess, initialStart, initialProfessionalId, professionals = [], services = [], initialCustomer, initialPaymentSettings, settingsSlug, addToBookingId }) {
   const params = useParams();
   const [bookingForm, setBookingForm] = useState(() => getEmptyBooking());
   const [currencyCode, setCurrencyCode] = useState("USD");
@@ -162,7 +162,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
       return undefined;
     }
 
-    const slug = params?.slug;
+    const slug = settingsSlug !== undefined ? settingsSlug : params?.slug;
     const query = slug ? `?slug=${encodeURIComponent(slug)}` : "";
     fetch(`/api/businesses/settings${query}`, { cache: "no-store" })
       .then(async (response) => {
@@ -179,7 +179,7 @@ export default function NewAppointment({ open, onOpenChange, onBookingSuccess, i
     return () => {
       active = false;
     };
-  }, [initialPaymentSettings, open, params?.slug]);
+  }, [initialPaymentSettings, open, params?.slug, settingsSlug]);
 
   // initialize/reset the booking form whenever the dialog is opened for a new slot
   useEffect(() => {

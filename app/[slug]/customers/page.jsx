@@ -174,7 +174,7 @@ export default function CustomersPage() {
     }
   };
   const openCustomer = (id) => {
-    router.push(`/business/customers/${id}`)
+    router.push(`/${vendor?.slug || "business"}/customers/${id}`)
   }
 
   // ── Create ──────────────────────────────────────────────────────
@@ -327,6 +327,7 @@ export default function CustomersPage() {
         initialProfessionalId={bookingProfessionalId}
         professionals={professionals}
         services={services}
+        settingsSlug={vendor?.slug || ""}
       />
 
       <CustomerImportDialog
