@@ -10,6 +10,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useFetch } from "@/hooks/useFetch";
 import { Card, CardContent, CardHeader } from "../ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Scissors } from "lucide-react";
+import { dataTableClass, TableFrame, TableEmptyRow } from "@/components/common/DataTable";
 import { formatVendorCurrency } from "@/lib/vendor-currency";
 
 export default function ServiceList({ vendorId, locationId, canManage = false }) {
@@ -107,18 +109,17 @@ export default function ServiceList({ vendorId, locationId, canManage = false })
           )}
         </div>
         <div className="card-body">
-          <Table>
+          <TableFrame>
+          <Table className={dataTableClass}>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-16">S.N</TableHead>
-                <TableHead className="w-20">Color</TableHead>
-                <TableHead className="w-1/6">Service Name</TableHead>
-                <TableHead className="w-1/3">Description</TableHead>
-                <TableHead className="w-28">Price</TableHead>
-                <TableHead className="w-1/6">
-                  Duration <small>(min)</small>
-                </TableHead>
-                {showActionButton && <TableHead className="w-1/5">Action</TableHead>}
+                <TableHead className="w-14">#</TableHead>
+                <TableHead className="w-16">Color</TableHead>
+                <TableHead>Service Name</TableHead>
+                <TableHead>Description</TableHead>
+                <TableHead>Price</TableHead>
+                <TableHead>Duration</TableHead>
+                {showActionButton && <TableHead className="text-right">Actions</TableHead>}
               </TableRow>
             </TableHeader>
 
@@ -126,7 +127,7 @@ export default function ServiceList({ vendorId, locationId, canManage = false })
               {vendor.services && vendor.services.length > 0 ? (
                 vendor.services.map((service, index) => (
                   <TableRow key={service.id}>
-                    <TableCell className="text-center">{index + 1}</TableCell>
+                    <TableCell className="text-muted-foreground">{index + 1}</TableCell>
 
                     <TableCell>
                       <span
@@ -137,38 +138,35 @@ export default function ServiceList({ vendorId, locationId, canManage = false })
                       />
                     </TableCell>
 
-                    <TableCell>{service.name}</TableCell>
+                    <TableCell className="font-medium text-foreground">{service.name}</TableCell>
 
-                    <TableCell>{service.description || "-"}</TableCell>
+                    <TableCell className="max-w-sm text-muted-foreground">{service.description || "-"}</TableCell>
 
-                    <TableCell>{formatVendorCurrency(service.price, vendor.currencyCode)}</TableCell>
+                    <TableCell className="whitespace-nowrap">{formatVendorCurrency(service.price, vendor.currencyCode)}</TableCell>
 
-                    <TableCell>{service.duration} min</TableCell>
+                    <TableCell className="whitespace-nowrap">{service.duration} min</TableCell>
 
                     {showActionButton && (
-                      <TableCell>
-                        <div className="flex gap-2">
-                          <button className="text-gray-500" onClick={() => handleEditServiceClick(service)}>
-                            <PencilLineIcon size={20} weight="duotone" />
-                          </button>
+                      <TableCell className="text-right">
+                        <div className="flex justify-end gap-1">
+                          <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" aria-label="Edit service" onClick={() => handleEditServiceClick(service)}>
+                            <PencilLineIcon size={18} />
+                          </Button>
 
-                          <button className="text-red-500" onClick={() => handleDeleteServiceClick(service)}>
-                            <TrashIcon size={20} weight="duotone" />
-                          </button>
+                          <Button variant="ghost" size="icon" className="h-8 w-8 text-red-600 hover:bg-red-50 hover:text-red-700" aria-label="Delete service" onClick={() => handleDeleteServiceClick(service)}>
+                            <TrashIcon size={18} />
+                          </Button>
                         </div>
                       </TableCell>
                     )}
                   </TableRow>
                 ))
               ) : (
-                <TableRow>
-                  <TableCell colSpan={showActionButton ? 7 : 6} className="text-center py-4">
-                    No services found.
-                  </TableCell>
-                </TableRow>
+                <TableEmptyRow columns={showActionButton ? 7 : 6} icon={Scissors} title="No services found." />
               )}
             </TableBody>
           </Table>
+          </TableFrame>
           {selectedService && (
             <EditService
               openEdit={openEditService}

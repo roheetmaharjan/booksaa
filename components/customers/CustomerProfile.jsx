@@ -4,6 +4,7 @@ import { Ban, CalendarPlus, FileSpreadsheet, Mail, MessageSquare, Phone, ArrowLe
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { dataTableClass, tableFrameClass, TableFrame } from "@/components/common/DataTable";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Avatar } from "./Avatar";
@@ -207,7 +208,8 @@ export function CustomerProfile({ customer, noteContent, setNoteContent, addNote
 
           {/* Bookings tab */}
           <TabsContent value="bookings">
-            <Table>
+            <TableFrame>
+            <Table className={dataTableClass}>
               <TableHeader>
                 <TableRow>
                   <TableHead>Date</TableHead>
@@ -232,11 +234,13 @@ export function CustomerProfile({ customer, noteContent, setNoteContent, addNote
                 {!customer.bookings?.length && <EmptyRow colSpan={6} label="No booking history yet." />}
               </TableBody>
             </Table>
+            </TableFrame>
           </TabsContent>
 
           {/* Payments tab */}
           <TabsContent value="payments">
-            <Table>
+            <TableFrame>
+            <Table className={dataTableClass}>
               <TableHeader>
                 <TableRow>
                   <TableHead>Paid at</TableHead>
@@ -261,11 +265,13 @@ export function CustomerProfile({ customer, noteContent, setNoteContent, addNote
                 {!customer.paymentHistory?.length && <EmptyRow colSpan={6} label="No payment history yet." />}
               </TableBody>
             </Table>
+            </TableFrame>
           </TabsContent>
 
           {/* Invoices tab */}
           <TabsContent value="invoices">
-            <Table>
+            <TableFrame>
+            <Table className={dataTableClass}>
               <TableHeader>
                 <TableRow>
                   <TableHead>Invoice</TableHead>
@@ -292,6 +298,7 @@ export function CustomerProfile({ customer, noteContent, setNoteContent, addNote
                 {!customer.invoices?.length && <EmptyRow colSpan={7} label="No invoices yet." />}
               </TableBody>
             </Table>
+            </TableFrame>
           </TabsContent>
 
           {/* Notes tab */}
@@ -315,7 +322,8 @@ export function CustomerProfile({ customer, noteContent, setNoteContent, addNote
 
           {/* Communication tab */}
           <TabsContent value="communication">
-            <Table>
+            <TableFrame>
+            <Table className={dataTableClass}>
               <TableHeader>
                 <TableRow>
                   <TableHead>Type</TableHead>
@@ -336,6 +344,7 @@ export function CustomerProfile({ customer, noteContent, setNoteContent, addNote
                 {!customer.communications?.length && <EmptyRow colSpan={4} label="No communication history yet." />}
               </TableBody>
             </Table>
+            </TableFrame>
           </TabsContent>
 
           {/* Loyalty tab */}

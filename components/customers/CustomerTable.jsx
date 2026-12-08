@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { dataTableClass, tableFrameClass, TableFrame } from "@/components/common/DataTable";
 import Loading from "@/components/common/Loading";
 import { Avatar } from "./Avatar";
 import { EmptyRow } from "./EmptyRow";
@@ -78,7 +79,8 @@ export function CustomerTable({
           <Loading />
         ) : (
           <>
-            <Table>
+            <TableFrame>
+            <Table className={dataTableClass}>
               <TableHeader>
                 <TableRow>
                   <TableHead>Customer</TableHead>
@@ -129,6 +131,7 @@ export function CustomerTable({
                 )}
               </TableBody>
             </Table>
+            </TableFrame>
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm text-muted-foreground">

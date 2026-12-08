@@ -2,13 +2,24 @@
 
 import { SearchIcon, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
-import { TableCell, TableRow } from "@/components/ui/table";
 
 /* Shared, presentation-only building blocks for the /admin area. */
+
+// Table building blocks are shared with the business dashboard.
+export {
+  TableCard,
+  TableLoadingRows,
+  TableEmptyRow,
+  StatusBadge,
+  tableHeadRowClass,
+  tableHeadClass,
+  tableCellClass,
+  dataTableClass,
+  tableFrameClass,
+  TableFrame,
+} from "@/components/common/DataTable";
 
 export function PageHeader({ title, description, actions, className }) {
   return (
@@ -22,19 +33,6 @@ export function PageHeader({ title, description, actions, className }) {
   );
 }
 
-export function TableCard({ toolbar, footer, children, className }) {
-  return (
-    <Card className={cn("overflow-hidden bg-white shadow-sm", className)}>
-      {toolbar && (
-        <div className="flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          {toolbar}
-        </div>
-      )}
-      {children}
-      {footer && <div className="border-t px-4 py-3 text-sm text-muted-foreground">{footer}</div>}
-    </Card>
-  );
-}
 
 export function SearchInput({ value, onChange, placeholder = "Search...", className }) {
   return (
@@ -51,60 +49,6 @@ export function SearchInput({ value, onChange, placeholder = "Search...", classN
   );
 }
 
-/* Table header row styling shared by every admin table. */
-export const tableHeadRowClass = "bg-muted/40 hover:bg-muted/40";
-export const tableHeadClass = "h-11 whitespace-nowrap px-4 text-xs font-medium uppercase tracking-wide";
-export const tableCellClass = "px-4 py-3";
-
-export function TableLoadingRows({ columns, rows = 4 }) {
-  return Array.from({ length: rows }).map((_, r) => (
-    <TableRow key={`loading-${r}`} className="hover:bg-transparent">
-      {Array.from({ length: columns }).map((__, c) => (
-        <TableCell key={c} className={tableCellClass}>
-          <Skeleton className="h-4 w-full max-w-[160px]" />
-        </TableCell>
-      ))}
-    </TableRow>
-  ));
-}
-
-export function TableEmptyRow({ columns, icon: Icon, title, description }) {
-  return (
-    <TableRow className="hover:bg-transparent">
-      <TableCell colSpan={columns} className="h-40 text-center">
-        <div className="flex flex-col items-center justify-center gap-1">
-          {Icon && (
-            <span className="mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
-              <Icon className="h-5 w-5" />
-            </span>
-          )}
-          <p className="font-medium text-foreground">{title}</p>
-          {description && <p className="text-sm text-muted-foreground">{description}</p>}
-        </div>
-      </TableCell>
-    </TableRow>
-  );
-}
-
-const STATUS_STYLES = {
-  ACTIVE: { label: "Active", className: "border-emerald-200 bg-emerald-50 text-emerald-700" },
-  TRIAL_ACTIVE: { label: "Trial Active", className: "border-blue-200 bg-blue-50 text-blue-700" },
-  TRIAL_EXPIRING: { label: "Trial Expiring", className: "border-amber-200 bg-amber-50 text-amber-700" },
-  TRIAL_EXPIRED: { label: "Trial Expired", className: "border-red-200 bg-red-50 text-red-700" },
-  INACTIVE: { label: "Inactive", className: "border-slate-200 bg-slate-100 text-slate-600" },
-};
-
-/* Renders a status pill. `fallback` controls what unknown statuses render as. */
-export function StatusBadge({ status, fallback = "INACTIVE", className }) {
-  const style = STATUS_STYLES[status] || (fallback ? STATUS_STYLES[fallback] : null);
-  if (!style) return null;
-  return (
-    <Badge variant="outline" className={cn("gap-1.5 whitespace-nowrap font-medium shadow-none", style.className, className)}>
-      <span className="h-1.5 w-1.5 rounded-full bg-current opacity-70" />
-      {style.label}
-    </Badge>
-  );
-}
 
 export function Initials({ name, className }) {
   return (

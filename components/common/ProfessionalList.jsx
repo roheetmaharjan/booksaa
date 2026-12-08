@@ -11,6 +11,8 @@ import EditProfessional from "@/components/modals/EditProfessional";
 import { useFetch } from "@/hooks/useFetch";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { UsersRound } from "lucide-react";
+import { dataTableClass, TableFrame, TableEmptyRow, StatusBadge } from "@/components/common/DataTable";
 
 export default function ProfessionalList({ vendorId, locationId, canManage = false }) {
   const [openAddProfessional, setAddProfessionalOpen] = useState(false);
@@ -146,52 +148,52 @@ export default function ProfessionalList({ vendorId, locationId, canManage = fal
           )}
         </div>
         <div className="card-body">
-          <Table className="mt-3">
+          <TableFrame className="mt-3">
+          <Table className={dataTableClass}>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-16">S.N</TableHead>
-                <TableHead className="w-1/2">Professional Name</TableHead>
+                <TableHead className="w-14">#</TableHead>
+                <TableHead>Professional Name</TableHead>
                 <TableHead>Role</TableHead>
                 <TableHead>Phone</TableHead>
                 <TableHead>Status</TableHead>
-                {showActionButton && <TableHead>Action</TableHead>}
+                {showActionButton && <TableHead className="text-right">Actions</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
               {vendor.professionals?.length > 0 ? (
                 vendor.professionals.map((professional, index) => (
                   <TableRow key={professional.id}>
-                    <TableCell className="text-center">{index + 1}</TableCell>
+                    <TableCell className="text-muted-foreground">{index + 1}</TableCell>
                     <TableCell>
-                      <p className="font-semibold">{professional.name}</p>
-                      <p className="text-sm text-muted-foreground">{professional.email}</p>
+                      <p className="font-medium text-foreground">{professional.name}</p>
+                      <p className="text-xs text-muted-foreground">{professional.email}</p>
                     </TableCell>
-                    <TableCell>{professional.role?.name}</TableCell>
-                    <TableCell>{professional.phone}</TableCell>
-                    <TableCell>{professional.status === "ACTIVE" ? <Badge className="text-green-700 bg-green-200 hover:bg-green-200 uppercase text-[10px]">Active</Badge> : <Badge className="bg-gray-500 hover:bg-gray-500 uppercase text-[10px]">Inactive</Badge>}</TableCell>
+                    <TableCell>{professional.role?.name || "-"}</TableCell>
+                    <TableCell className="whitespace-nowrap">{professional.phone || "-"}</TableCell>
+                    <TableCell>
+                      <StatusBadge status={professional.status === "ACTIVE" ? "ACTIVE" : "INACTIVE"} />
+                    </TableCell>
                     {showActionButton && (
-                      <TableCell>
-                        <div className="flex gap-2">
-                          <button className="text-gray-500 hover:text-gray-700" onClick={() => handleEditProfessionalClick(professional)}>
-                            <PencilLineIcon size={20} weight="duotone" />
-                          </button>
-                          <button className="text-red-500 hover:text-red-700" onClick={() => handleDeleteProfessionalClick(professional)}>
-                            <TrashIcon size={20} weight="duotone" />
-                          </button>
+                      <TableCell className="text-right">
+                        <div className="flex justify-end gap-1">
+                          <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" aria-label="Edit professional" onClick={() => handleEditProfessionalClick(professional)}>
+                            <PencilLineIcon size={18} />
+                          </Button>
+                          <Button variant="ghost" size="icon" className="h-8 w-8 text-red-600 hover:bg-red-50 hover:text-red-700" aria-label="Delete professional" onClick={() => handleDeleteProfessionalClick(professional)}>
+                            <TrashIcon size={18} />
+                          </Button>
                         </div>
                       </TableCell>
                     )}
                   </TableRow>
                 ))
               ) : (
-                <TableRow>
-                  <TableCell colSpan={showActionButton ? 6 : 5} className="text-center py-6 text-muted-foreground">
-                    No professionals found.
-                  </TableCell>
-                </TableRow>
+                <TableEmptyRow columns={showActionButton ? 6 : 5} icon={UsersRound} title="No professionals found." />
               )}
             </TableBody>
           </Table>
+          </TableFrame>
         </div>
       </div>
       {selectedProfessional && (
