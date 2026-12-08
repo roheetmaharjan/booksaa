@@ -42,33 +42,23 @@ export function UsersSidebar({startTransition}) {
     })
   }
   return (
-    
-    <Sidebar collapsible="icon" className="pt-[49px]">
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>Accounts</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {items.map((item) => {
-                const isActive = pathname === item.url;
-                return (
-                  <SidebarMenuItem
-                    key={item.title}
-                    className={isActive ? "bg-gray-200 font-bold" : ""}
-                  >
-                    <SidebarMenuButton asChild>
-                      <button onClick={handleNav(`${item.url}`)}>
-                        <item.icon weight="duotone" size={30} />
-                        <span>{item.title}</span>
-                      </button>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                );
-              })}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-      </SidebarContent>
-    </Sidebar>
+      <SidebarMenu className="min-w-44 max-w-44 bg-gray-100 h-full px-2 py-3">
+        {items.map((item) => {
+          const isActive = pathname === item.url;
+          return (
+            <SidebarMenuItem
+              key={item.title}
+              className={isActive ? "bg-gray-200 font-bold" : ""}
+            >
+              <SidebarMenuButton asChild>
+                <button onClick={handleNav(`${item.url}`)}>
+                  <item.icon weight="duotone" size={30} />
+                  <span>{item.title}</span>
+                </button>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          );
+        })}
+      </SidebarMenu>
   );
 }
