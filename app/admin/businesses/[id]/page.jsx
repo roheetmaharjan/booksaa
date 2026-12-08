@@ -3,12 +3,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { ArrowCircleLeftIcon } from "@phosphor-icons/react";
 import { UsersLayout } from "@/app/admin/layout";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import Loading from "@/components/common/Loading";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useRouter } from "next/navigation";
 import ServiceList from "@/components/common/ServiceList";
@@ -22,6 +19,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ArrowLeft, Mail, MapPin, PenLine, Send } from "lucide-react";
+import {
+  StatusBadge,
+  Initials,
+  DetailItem,
+  DetailList,
+  Stat,
+  PageLoader,
+  ScrollTabs,
+  ComingSoon,
+} from "@/components/components_admin/AdminUI";
 
 export default function VendorDetail() {
   const { id: vendorId } = useParams();
@@ -86,255 +94,205 @@ export default function VendorDetail() {
       .finally(() => setLoading(false));
   }, [vendorId, selectedLocationId]);
 
-  const handleEditClick = (vendorId)=>{
+  const handleEditClick = (vendorId) => {
     setEditLoading(true);
-    router.push(`/admin/businesses/${vendorId}/edit-business`)
-  }
+    router.push(`/admin/businesses/${vendorId}/edit-business`);
+  };
 
   return (
     <UsersLayout>
-      <Link href="/" className="text-3xl">
-        <ArrowCircleLeftIcon />
+      <Link
+        href="/admin/businesses"
+        className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        Back to businesses
       </Link>
 
       {loading ? (
-        <Loading />
+        <PageLoader label="Loading business..." />
       ) : vendor ? (
         <>
-          <div className="flex items-center gap-4 mt-4 mb-4 flex-col md:flex-row">
-            <figure>
-              {vendor.image ? (
-                <img
-                  src={vendor.image}
-                  alt={`${vendor.name} Image`}
-                  className="h-10 w-10 object-cover rounded"
-                />
-              ) : (
-                <span className="w-24 h-24 bg-primary/10 uppercase flex items-center justify-center rounded-md text-3xl font-bold border border-primary">
-                  {vendor.name?.charAt(0)}
-                </span>
-              )}
-            </figure>
-            <div className="flex flex-col gap-1">
-              <h4 className="text-2xl font-bold">{vendor.name}</h4>
-              <p className="text-gray-500">{ownerEmail || "-"}</p>
-            </div>
-            <div className="flex gap-2 ml-auto">
-              <Button onClick={() => handleResend(ownerEmail)} disabled={!ownerEmail}>Send Activation Link</Button>
-              <Button onClick={() => handleEditClick(vendor.id)} variant="outline" >Edit Profile</Button>
-            </div>
-          </div>
-          <Tabs defaultValue={requestedTab === "addons" || requestedTab === "forms" ? "detail" : requestedTab || "detail"}>
-            <TabsList>
-              <TabsTrigger value="detail">Detail</TabsTrigger>
-              <TabsTrigger value="services">Services</TabsTrigger>
-              <TabsTrigger value="professionals">Professionals</TabsTrigger>
-              <TabsTrigger value="businesshours">Business Hours</TabsTrigger>
-              <TabsTrigger value="photos">Photos</TabsTrigger>
-              <TabsTrigger value="reviews">Reviews</TabsTrigger>
-            </TabsList>
-            {vendor.locations?.length > 0 && (
-              <div className="my-4 max-w-sm">
-                <Select value={selectedLocationId} onValueChange={setSelectedLocationId}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select location" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {vendor.locations.map((location) => (
-                      <SelectItem key={location.id} value={location.id}>
-                        {location.name || location.address}
-                        {location.isDefault ? " (Default)" : ""}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+          {/* Header */}
+          <Card className="mb-6 bg-white shadow-sm">
+            <CardContent className="flex flex-col gap-5 p-5 sm:p-6 md:flex-row md:items-center">
+              <div className="flex min-w-0 flex-1 items-center gap-4">
+                {vendor.image ? (
+                  <img
+                    src={vendor.image}
+                    alt={`${vendor.name} Image`}
+                    className="h-16 w-16 shrink-0 rounded-xl border object-cover sm:h-20 sm:w-20"
+                  />
+                ) : (
+                  <Initials name={vendor.name} className="h-16 w-16 rounded-xl text-2xl sm:h-20 sm:w-20 sm:text-3xl" />
+                )}
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h1 className="truncate text-xl font-semibold tracking-tight sm:text-2xl">{vendor.name}</h1>
+                    <StatusBadge status={vendor.status} />
+                  </div>
+                  <p className="mt-1 flex items-center gap-1.5 truncate text-sm text-muted-foreground">
+                    <Mail className="h-3.5 w-3.5 shrink-0" />
+                    {ownerEmail || "-"}
+                  </p>
+                </div>
               </div>
-            )}
-            <TabsContent value="detail">
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={() => handleEditClick(vendor.id)} disabled={editLoading}>
+                  <PenLine />
+                  Edit Profile
+                </Button>
+                <Button onClick={() => handleResend(ownerEmail)} disabled={!ownerEmail}>
+                  <Send />
+                  Send Activation Link
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Tabs defaultValue={requestedTab === "addons" || requestedTab === "forms" ? "detail" : requestedTab || "detail"}>
+            <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <ScrollTabs>
+                <TabsList className="bg-slate-100">
+                  <TabsTrigger value="detail">Detail</TabsTrigger>
+                  <TabsTrigger value="services">Services</TabsTrigger>
+                  <TabsTrigger value="professionals">Professionals</TabsTrigger>
+                  <TabsTrigger value="businesshours">Business Hours</TabsTrigger>
+                  <TabsTrigger value="photos">Photos</TabsTrigger>
+                  <TabsTrigger value="reviews">Reviews</TabsTrigger>
+                </TabsList>
+              </ScrollTabs>
+              {vendor.locations?.length > 0 && (
+                <div className="w-full lg:w-64">
+                  <Select value={selectedLocationId} onValueChange={setSelectedLocationId}>
+                    <SelectTrigger className="bg-white">
+                      <SelectValue placeholder="Select location" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {vendor.locations.map((location) => (
+                        <SelectItem key={location.id} value={location.id}>
+                          {location.name || location.address}
+                          {location.isDefault ? " (Default)" : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            </div>
+
+            <TabsContent value="detail" className="mt-0 space-y-6">
               {billing && (
-                <Card className="mb-4">
-                  <CardHeader>
-                    <CardTitle>Subscription Estimate</CardTitle>
+                <Card className="bg-white shadow-sm">
+                  <CardHeader className="pb-4">
+                    <CardTitle className="text-base">Subscription Estimate</CardTitle>
                   </CardHeader>
-                  <CardContent className="grid grid-cols-12 gap-3 text-sm">
-                    <div className="col-span-12 md:col-span-3">
-                      <p className="text-gray-500">Total</p>
-                      <p className="font-semibold">
-                        {billing.totalPrice} / {billing.billingCycle}
-                      </p>
-                    </div>
-                    <div className="col-span-12 md:col-span-3">
-                      <p className="text-gray-500">Base</p>
-                      <p>{billing.basePrice}</p>
-                    </div>
-                    <div className="col-span-12 md:col-span-3">
-                      <p className="text-gray-500">Extra Professionals</p>
-                      <p>{billing.extraProfessionals} x {billing.extraProfessionalPrice}</p>
-                    </div>
-                    <div className="col-span-12 md:col-span-3">
-                      <p className="text-gray-500">Extra Locations</p>
-                      <p>{billing.extraLocations} x {billing.extraLocationPrice}</p>
-                    </div>
+                  <CardContent className="grid grid-cols-2 gap-4 md:grid-cols-4">
+                    <Stat label="Total">
+                      {billing.totalPrice} / {billing.billingCycle}
+                    </Stat>
+                    <Stat label="Base">{billing.basePrice}</Stat>
+                    <Stat label="Extra Professionals">
+                      {billing.extraProfessionals} x {billing.extraProfessionalPrice}
+                    </Stat>
+                    <Stat label="Extra Locations">
+                      {billing.extraLocations} x {billing.extraLocationPrice}
+                    </Stat>
                   </CardContent>
                 </Card>
               )}
-              <div className="grid grid-cols-12 gap-4">
-                <div className="col-span-12 lg:col-span-4">
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>Detail</CardTitle>
+
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                <Card className="bg-white shadow-sm lg:col-span-1">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-base">Owner</CardTitle>
+                    <CardDescription>Account and subscription details</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <DetailList>
+                      <DetailItem label="Name" className="sm:grid-cols-[120px_1fr]">{ownerName || "-"}</DetailItem>
+                      <DetailItem label="Email" className="sm:grid-cols-[120px_1fr]">{ownerEmail || "-"}</DetailItem>
+                      <DetailItem label="Joined Date" className="sm:grid-cols-[120px_1fr]">{vendor.joinedAt || "-"}</DetailItem>
+                      <DetailItem label="Status" className="sm:grid-cols-[120px_1fr]">
+                        <StatusBadge status={vendor.status} />
+                      </DetailItem>
+                      <DetailItem label="Plan" className="sm:grid-cols-[120px_1fr]">{vendor.plan?.name || "-"}</DetailItem>
+                      <DetailItem label="Category" className="sm:grid-cols-[120px_1fr]">{vendor.category?.name || "-"}</DetailItem>
+                    </DetailList>
+                  </CardContent>
+                </Card>
+
+                <div className="grid gap-6 lg:col-span-2">
+                  <Card className="bg-white shadow-sm">
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-base">Company Profile</CardTitle>
                     </CardHeader>
                     <CardContent>
-                      <table>
-                        <tbody>
-                          <tr>
-                            <td className="py-1 text-gray-500">Name</td>
-                            <td className="py-1 pl-6">
-                              {ownerName || "-"}
-                            </td>
-                          </tr>
-                          <tr>
-                            <td className="py-1 text-gray-500">Email</td>
-                            <td className="py-1 pl-6">
-                              {ownerEmail || "-"}
-                            </td>
-                          </tr>
-                          <tr>
-                            <td className="py-1 text-gray-500">Joined Date</td>
-                            <td className="py-1 pl-6">{vendor.joinedAt}</td>
-                          </tr>
-                          <tr>
-                            <td className="py-1 text-gray-500">Status</td>
-                            <td className="py-1 pl-6">
-                              {vendor.status === "ACTIVE" ? (
-                                <Badge
-                                  variant="default"
-                                  className="text-green-700 bg-green-200 hover:bg-green-200 uppercase text-[10px]"
-                                >
-                                  Active
-                                </Badge>
-                              ) : (
-                                <Badge
-                                  variant="default"
-                                  className="bg-gray-500 hover:bg-gray-500"
-                                >
-                                  Inactive
-                                </Badge>
-                              )}
-                            </td>
-                          </tr>
-                          <tr>
-                            <td className="py-1 text-gray-500">Plan</td>
-                            <td className="py-1 pl-6">
-                              {vendor.plan?.name || "-"}
-                            </td>
-                          </tr>
-                          <tr>
-                            <td className="py-1 text-gray-500">Category</td>
-                            <td className="py-1 pl-6">
-                              {vendor.category?.name || "-"}
-                            </td>
-                          </tr>
-                        </tbody>
-                      </table>
+                      <DetailList>
+                        <DetailItem label="Address">{vendor.location?.address || "-"}</DetailItem>
+                        <DetailItem label="Email">{vendor.email || "-"}</DetailItem>
+                        <DetailItem label="Website">{vendor.website || "-"}</DetailItem>
+                        <DetailItem label="Phone">{vendor.phone || "-"}</DetailItem>
+                        <DetailItem label="About">
+                          <span className="whitespace-pre-wrap">{vendor.description || "-"}</span>
+                        </DetailItem>
+                      </DetailList>
                     </CardContent>
                   </Card>
-                </div>
-                <div className="col-span-12 md:col-span-8 gap-4 grid">
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>Company Profile</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="grid grid-cols-12">
-                        <div className="col-span-6">
-                          {vendor.location?.address || "-"}
-                        </div>
-                        <div className="col-span-6">
-                          <table>
-                            <tbody>
-                              <tr>
-                                <td className="py-1 text-gray-500">Email</td>
-                                <td className="py-1 pl-6">
-                                  {vendor.email || "-"}
-                                </td>
-                              </tr>
-                              <tr>
-                                <td className="py-1 text-gray-500">
-                                  Website
-                                </td>
-                                <td className="py-1 pl-6">{vendor.website || "-"}</td>
-                              </tr>
-                              <tr>
-                                <td className="py-1 text-gray-500">Phone</td>
-                                <td className="py-1 pl-6">
-                                  {vendor.phone || "-"}
-                                </td>
-                              </tr>
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
-                      <h4 className="font-bold">About</h4>
-                      <p>{vendor.description || "-"}</p>
-                    </CardContent>
-                  </Card>
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>Locations</CardTitle>
+
+                  <Card className="bg-white shadow-sm">
+                    <CardHeader className="pb-4">
+                      <CardTitle className="text-base">Locations</CardTitle>
                     </CardHeader>
                     <CardContent>
                       {vendor.location ? (
-                        <div className="space-y-2 text-sm">
-                          <p className="font-medium text-slate-900">
-                            {vendor.location.name || "Location"}
-                          </p>
-                          <p className="text-slate-500">{vendor.location.address}</p>
-                          <p className="text-slate-500">
-                            Phone: {vendor.location.phone || vendor.phone || "-"}
-                          </p>
-                          <p className="text-slate-500">
-                            {vendor.location.offerAtBusiness
-                              ? "Services at business location"
-                              : null}
-                            {vendor.location.offerAtBusiness &&
-                            vendor.location.offerAtClient
-                              ? " and "
-                              : null}
-                            {vendor.location.offerAtClient
-                              ? "travels to clients"
-                              : null}
-                          </p>
-                          {vendor.location.offerAtClient && (
-                            <p className="text-slate-500">
-                              Travel fee: ${vendor.location.travelFee || 0} - Max distance:{" "}
-                              {vendor.location.maxTravelDistance || 0}
+                        <div className="flex gap-3 rounded-lg border bg-slate-50/60 p-4 text-sm">
+                          <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                          <div className="min-w-0 space-y-1">
+                            <p className="font-medium text-foreground">{vendor.location.name || "Location"}</p>
+                            <p className="text-muted-foreground">{vendor.location.address}</p>
+                            <p className="text-muted-foreground">
+                              Phone: {vendor.location.phone || vendor.phone || "-"}
                             </p>
-                          )}
+                            <p className="text-muted-foreground">
+                              {vendor.location.offerAtBusiness ? "Services at business location" : null}
+                              {vendor.location.offerAtBusiness && vendor.location.offerAtClient ? " and " : null}
+                              {vendor.location.offerAtClient ? "travels to clients" : null}
+                            </p>
+                            {vendor.location.offerAtClient && (
+                              <p className="text-muted-foreground">
+                                Travel fee: ${vendor.location.travelFee || 0} - Max distance:{" "}
+                                {vendor.location.maxTravelDistance || 0}
+                              </p>
+                            )}
+                          </div>
                         </div>
                       ) : (
-                        "-"
+                        <p className="text-sm text-muted-foreground">-</p>
                       )}
                     </CardContent>
                   </Card>
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>Cancelation Policy</CardTitle>
+
+                  <Card className="bg-white shadow-sm">
+                    <CardHeader className="pb-4">
+                      <CardTitle className="text-base">Cancellation Policy</CardTitle>
                     </CardHeader>
                     <CardContent>
-                      <p>{vendor.cancellation_policy}</p>   
+                      <p className="whitespace-pre-wrap text-sm text-foreground">
+                        {vendor.cancellation_policy || <span className="text-muted-foreground">-</span>}
+                      </p>
                     </CardContent>
                   </Card>
                 </div>
               </div>
             </TabsContent>
-            <TabsContent value="services">
-              <ServiceList vendorId={vendor.id} locationId={selectedLocationId}/>
+            <TabsContent value="services" className="mt-0">
+              <ServiceList vendorId={vendor.id} locationId={selectedLocationId} />
             </TabsContent>
-            <TabsContent value="professionals">
-              <ProfessionalList vendorId={vendor.id} locationId={selectedLocationId}/>
+            <TabsContent value="professionals" className="mt-0">
+              <ProfessionalList vendorId={vendor.id} locationId={selectedLocationId} />
             </TabsContent>
-            <TabsContent value="businesshours">
+            <TabsContent value="businesshours" className="mt-0">
               <BusinessHours
                 vendorId={vendor.id}
                 locationId={selectedLocationId}
@@ -346,12 +304,16 @@ export default function VendorDetail() {
                 }}
               />
             </TabsContent>
-            <TabsContent value="photos">Coming Soon</TabsContent>
-            <TabsContent value="reviews">Review Comming Soon</TabsContent>
+            <TabsContent value="photos" className="mt-0">
+              <ComingSoon title="Photos coming soon" />
+            </TabsContent>
+            <TabsContent value="reviews" className="mt-0">
+              <ComingSoon title="Reviews coming soon" />
+            </TabsContent>
           </Tabs>
         </>
       ) : (
-        <h4>Vendor not found</h4>
+        <ComingSoon title="Vendor not found" description="This business may have been removed." />
       )}
     </UsersLayout>
   );

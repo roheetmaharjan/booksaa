@@ -10,6 +10,20 @@ import { Badge } from "@/components/ui/badge";
 import Loading from "@/components/common/Loading";
 import { useRouter } from "next/navigation";
 import AddBusinessWizard from "@/components/modals/AddBusinessWizard";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Plus, Store } from "lucide-react";
+import {
+  PageHeader,
+  TableCard,
+  SearchInput,
+  StatusBadge,
+  Initials,
+  TableEmptyRow,
+  TableLoadingRows,
+  tableHeadRowClass,
+  tableHeadClass,
+  tableCellClass,
+} from "@/components/components_admin/AdminUI";
 
 export default function VendorsList() {
   const [vendors, setVendors] = useState([]);
@@ -17,6 +31,8 @@ export default function VendorsList() {
   const [open, setOpen] = useState(false);
   const [selectedVendorId, setSelectedVendorId] = useState(null);
   const [editLoading, setEditLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
   const router = useRouter();
 
   useEffect(() => {
@@ -29,6 +45,8 @@ export default function VendorsList() {
       } catch (error) {
         console.error("Failed to fetch vendors:", error);
         setVendors([]);
+      } finally {
+        setLoading(false);
       }
     };
 
@@ -70,160 +88,152 @@ export default function VendorsList() {
     router.push(`/admin/businesses/${vendorId}/edit-business`);
   };
 
+  const vendorList = Array.isArray(vendors) ? vendors : vendors?.vendors || [];
+  const query = search.trim().toLowerCase();
+  const filteredVendors = query
+    ? vendorList.filter((vendor) =>
+        [
+          vendor.name,
+          vendor.user?.firstname,
+          vendor.user?.lastname,
+          vendor.user?.email,
+          vendor.plan?.name,
+        ].some((value) => String(value || "").toLowerCase().includes(query))
+      )
+    : vendorList;
+
   return (
     <UsersLayout>
       {editLoading ? (
         <Loading />
       ) : (
         <>
-          <div className="flex flex-row justify-between w-full items-center mb-4">
-            <h4 className="page-title">Businesses</h4>
-            <Button onClick={() => setAddOpen(true)}>Add Business</Button>
-            {addOpen && <AddBusinessWizard open={addOpen} setAddOpen={setAddOpen} />}
-          </div>
-          <div className="mb-4">
-            <input
-              type="search"
-              className="bg-gray-50 border rounded px-3 py-2"
-              placeholder="Search business..."
-            />
-          </div>
+          <PageHeader
+            title="Businesses"
+            description="Manage businesses, their plans and account status."
+            actions={
+              <Button onClick={() => setAddOpen(true)}>
+                <Plus />
+                Add Business
+              </Button>
+            }
+          />
+          {addOpen && <AddBusinessWizard open={addOpen} setAddOpen={setAddOpen} />}
 
-          <div className="table-responsive">
-            <table className="w-full boo-table mt-3 border-collapse border border-gray-300">
-              <thead>
-                <tr className="bg-gray-100">
-                  <th className="text-left text-sm w-16 px-2 py-1 border-gray-300">
-                    S.N
-                  </th>
-                  <th className="text-left text-sm w-28 px-2 py-1 border-gray-300">
-                    Image
-                  </th>
-                  <th className="text-left w-1/5 text-sm px-2 py-1 border-gray-300">
-                    Business Name
-                  </th>
-                  <th className="text-left w-1/5 text-sm px-2 py-1 border-gray-300">
-                    Name
-                  </th>
-                  <th className="text-left text-sm px-2 py-1 border-gray-300">
-                    Plan
-                  </th>
-                  <th className="text-left text-sm px-2 py-1 border-gray-300">
-                    Profile Completed
-                  </th>
-                  <th className="text-left text-sm px-2 py-1 border-gray-300">
-                    Status
-                  </th>
-                  <th className="text-left text-sm px-2 py-1">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {vendors.length === 0 ? (
-                  <tr>
-                    <td colSpan="7" className="p-4 text-center text-gray-600">
-                      No Businesses found.
-                    </td>
-                  </tr>
+          <TableCard
+            toolbar={
+              <>
+                <SearchInput value={search} onChange={setSearch} placeholder="Search business, owner or plan..." />
+                <p className="text-sm text-muted-foreground">
+                  {filteredVendors.length} {filteredVendors.length === 1 ? "business" : "businesses"}
+                </p>
+              </>
+            }
+          >
+            <Table>
+              <TableHeader>
+                <TableRow className={tableHeadRowClass}>
+                  <TableHead className={`${tableHeadClass} w-14`}>#</TableHead>
+                  <TableHead className={tableHeadClass}>Business</TableHead>
+                  <TableHead className={tableHeadClass}>Owner</TableHead>
+                  <TableHead className={tableHeadClass}>Plan</TableHead>
+                  <TableHead className={tableHeadClass}>Profile</TableHead>
+                  <TableHead className={tableHeadClass}>Status</TableHead>
+                  <TableHead className={`${tableHeadClass} text-right`}>Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {loading ? (
+                  <TableLoadingRows columns={7} />
+                ) : filteredVendors.length === 0 ? (
+                  <TableEmptyRow
+                    columns={7}
+                    icon={Store}
+                    title={query ? "No matching businesses" : "No Businesses found."}
+                    description={query ? "Try a different search term." : "Add a business to get started."}
+                  />
                 ) : (
-                  vendors.map((vendor, idx) => (
-                    <tr
-                      key={vendor.id || idx}
-                      className="border-b border-gray-300"
-                    >
-                      <td className="p-2 text-center">{idx + 1}</td>
-                      <td className="p-2">
-                        {vendor.image ? (
-                          <img
-                            src={vendor.image}
-                            alt={`${vendor.name} Image`}
-                            className="h-10 w-10 object-cover rounded"
-                          />
-                        ) : (
-                          <span className="text-gray-400">No Image</span>
-                        )}
-                      </td>
-
-                      <td className="p-2 font-semibold">
-                        <button
-                          onClick={() => handleEditClick(vendor.id)}
-                          className="text-blue-600 underline"
-                        >
-                          {vendor.name || "N/A"}
-                        </button>
-                      </td>
-                      <td>
-                        <h5 className="font-semibold">{`${vendor.user.firstname} ${vendor.user.lastname}`}</h5>
-                        <p>{vendor.user.email || "-"}</p>
-                      </td>
-                      <td className="p-2">{vendor.plan.name || "-"}</td>
-                      <td className="p-2">{vendor.isComplete ? "Yes" : "No" }</td>  
-                      <td className="p-2">
-                        {vendor.accountStatus === "ACTIVE" && (
-                          <Badge
-                            variant="default"
-                            className="text-green-700 bg-green-200 hover:bg-green-200 uppercase text-[10px]"
-                          >
-                            Active
-                          </Badge>
-                        )}
-                        {vendor.accountStatus === "TRIAL_ACTIVE" && (
-                          <Badge
-                            variant="default"
-                            className="text-blue-700 bg-blue-100 hover:bg-blue-200 uppercase text-[10px]"
-                          >
-                            Trial Active
-                          </Badge>
-                        )}
-                        {vendor.accountStatus === "TRIAL_EXPIRING" && (
-                          <Badge
-                            variant="default"
-                            className="text-red-700 bg-red-200 hover:bg-red-200 uppercase text-[10px]"
-                          >
-                            Trial Expiring
-                          </Badge>
-                        )}
-                        {vendor.accountStatus === "TRIAL_EXPIRED" && (
-                          <Badge
-                            variant="default"
-                            className="text-red-50 bg-red-700 hover:bg-red-600 uppercase text-[10px]"
-                          >
-                            Trial Expired
-                          </Badge>
-                        )}
-                        {vendor.accountStatus === "INACTIVE" && (
-                          <Badge
-                            variant="default"
-                            className="text-white bg-gray-500 hover:bg-gray-700 uppercase text-[10px]"
-                          >
-                            Inactive
-                          </Badge>
-                        )}
-                      </td>
-                      <td className="p-2">
-                        <div className="flex gap-2">
+                  filteredVendors.map((vendor, idx) => (
+                    <TableRow key={vendor.id || idx}>
+                      <TableCell className={`${tableCellClass} text-muted-foreground`}>{idx + 1}</TableCell>
+                      <TableCell className={tableCellClass}>
+                        <div className="flex items-center gap-3">
+                          {vendor.image ? (
+                            <img
+                              src={vendor.image}
+                              alt={`${vendor.name} Image`}
+                              className="h-10 w-10 shrink-0 rounded-lg border object-cover"
+                            />
+                          ) : (
+                            <Initials name={vendor.name} className="h-10 w-10 text-sm" />
+                          )}
                           <button
                             onClick={() => handleEditClick(vendor.id)}
-                            className="text-gray-500"
+                            className="truncate text-left font-medium text-foreground hover:text-primary hover:underline"
                           >
-                            <PencilLineIcon size={20} weight="duotone" />
-                          </button>
-                          {/* <Link href={`/admin/users/vendors/${vendor.id}/edit-vendor`} className="text-gray-500">
-                          <PencilLineIcon size={20} weight="duotone" />
-                        </Link> */}
-                          <button
-                            onClick={() => handleDeleteClick(vendor.id)}
-                            className="text-red-500"
-                          >
-                            <TrashIcon size={20} weight="duotone" />
+                            {vendor.name || "N/A"}
                           </button>
                         </div>
-                      </td>
-                    </tr>
+                      </TableCell>
+                      <TableCell className={tableCellClass}>
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-foreground">
+                            {`${vendor.user?.firstname || ""} ${vendor.user?.lastname || ""}`.trim() || "-"}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">{vendor.user?.email || "-"}</p>
+                        </div>
+                      </TableCell>
+                      <TableCell className={tableCellClass}>
+                        {vendor.plan?.name ? (
+                          <Badge variant="secondary" className="font-medium shadow-none">
+                            {vendor.plan.name}
+                          </Badge>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </TableCell>
+                      <TableCell className={tableCellClass}>
+                        <span
+                          className={
+                            vendor.isComplete
+                              ? "text-sm font-medium text-emerald-700"
+                              : "text-sm text-muted-foreground"
+                          }
+                        >
+                          {vendor.isComplete ? "Completed" : "Incomplete"}
+                        </span>
+                      </TableCell>
+                      <TableCell className={tableCellClass}>
+                        <StatusBadge status={vendor.accountStatus} fallback={null} />
+                      </TableCell>
+                      <TableCell className={`${tableCellClass} text-right`}>
+                        <div className="flex justify-end gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-muted-foreground"
+                            aria-label="Edit business"
+                            onClick={() => handleEditClick(vendor.id)}
+                          >
+                            <PencilLineIcon size={18} />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-red-600 hover:bg-red-50 hover:text-red-700"
+                            aria-label="Delete business"
+                            onClick={() => handleDeleteClick(vendor.id)}
+                          >
+                            <TrashIcon size={18} />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
                   ))
                 )}
-              </tbody>
-            </table>
-          </div>
+              </TableBody>
+            </Table>
+          </TableCard>
           {open && (
             <ConfirmAlert
               open={open}

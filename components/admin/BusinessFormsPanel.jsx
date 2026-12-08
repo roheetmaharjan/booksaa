@@ -23,8 +23,8 @@ export default function BusinessFormsPanel({ vendorId }) {
 
   if (loading) return <p className="p-4 text-sm text-muted-foreground">Loading business forms...</p>;
   if (error) return <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</p>;
-  if (!forms.length) return <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">No forms exist for this business.</div>;
-  return <div className="divide-y rounded-lg border bg-white">
+  if (!forms.length) return <div className="rounded-xl border border-dashed bg-white p-10 text-center text-sm text-muted-foreground">No forms exist for this business.</div>;
+  return <div className="divide-y rounded-xl border bg-white shadow-sm">
     {forms.map((form) => <div key={form.id || form._id} className="flex items-center justify-between gap-3 p-4">
       <div><p className="font-medium">{form.name || form.title || "Untitled form"}</p><p className="text-xs text-muted-foreground">{form.updatedAt ? `Updated ${new Date(form.updatedAt).toLocaleDateString()}` : ""}</p></div>
       <Badge variant="outline">{form.status || (form.published ? "Published" : "Draft")}</Badge>

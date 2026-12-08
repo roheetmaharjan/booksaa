@@ -1,24 +1,23 @@
-"use client"
-import { GearIcon,StackIcon,CreditCardIcon,BellIcon,GavelIcon,EnvelopeIcon,FileTextIcon } from "@phosphor-icons/react";
-import { usePathname,useRouter } from "next/navigation";
-
+"use client";
 import {
-  Sidebar,
-  SidebarContent,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-} from "@/components/ui/sidebar";
+  GearIcon,
+  StackIcon,
+  CreditCardIcon,
+  BellIcon,
+  GavelIcon,
+  EnvelopeIcon,
+  FileTextIcon,
+  PuzzlePieceIcon,
+} from "@phosphor-icons/react";
+import { AdminSectionNav } from "./AdminSectionNav";
 
 // Menu items.
 const items = [
   {
     title: "General",
     url: "/admin/settings",
-    icon: GearIcon,  
+    icon: GearIcon,
+    exact: true,
   },
   {
     title: "Categories",
@@ -53,47 +52,10 @@ const items = [
   {
     title: "Add-ons",
     url: "/admin/settings/addons",
-    icon: FileTextIcon,
+    icon: PuzzlePieceIcon,
   },
 ];
 
-export function SettingsSidebar({startTransition}) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const handleNav = (href) => (e) =>{
-    e.preventDefault();
-    startTransition(()=>{
-      router.push(href);
-    })
-  }
-  return (
-    
-    <Sidebar collapsible="icon" className="pt-[49px]">
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>Settings</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {items.map((item) => {
-                const isActive = pathname === item.url;
-                return (
-                  <SidebarMenuItem
-                    key={item.title}
-                    className={isActive ? "bg-gray-200 font-bold" : ""}
-                  >
-                    <SidebarMenuButton asChild>
-                      <button onClick={handleNav(`${item.url}`)}>
-                        <item.icon weight="duotone" size={40} />
-                        <span>{item.title}</span>
-                      </button>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                );
-              })}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-      </SidebarContent>
-    </Sidebar>
-  );
+export function SettingsSidebar({ startTransition }) {
+  return <AdminSectionNav title="Settings" items={items} startTransition={startTransition} />;
 }

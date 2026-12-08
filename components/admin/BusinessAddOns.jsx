@@ -63,7 +63,7 @@ export default function BusinessAddOns({ vendorId }) {
         const active = item.subscription?.status === "ACTIVE";
         const nextBilling = item.subscription?.nextBillingDate;
         return (
-          <section key={item.id} className="rounded-lg border bg-white p-4">
+          <section key={item.id} className="rounded-xl border bg-white p-5 shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">{item.name}</h3><Badge variant="outline">{status}</Badge></div>

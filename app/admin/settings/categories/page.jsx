@@ -3,7 +3,20 @@ import { SettingsLayout } from "@/app/admin/layout";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Layers, Plus } from "lucide-react";
+import {
+  PageHeader,
+  TableCard,
+  SearchInput,
+  TableEmptyRow,
+  TableLoadingRows,
+  tableHeadRowClass,
+  tableHeadClass,
+  tableCellClass,
+} from "@/components/components_admin/AdminUI";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import ConfirmAlert from "@/components/common/ConfirmAlert";
@@ -27,6 +40,7 @@ export default function Users() {
   const [newImage, setNewImage] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [search, setSearch] = useState("");
 
   const refreshCategories = async () => {
     const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/categories`, { cache: "no-store" });
@@ -213,133 +227,204 @@ export default function Users() {
     }
   };
 
+  const query = search.trim().toLowerCase();
+  const filteredCategories = query
+    ? categories.filter((category) => String(category.name || "").toLowerCase().includes(query))
+    : categories;
+
   return (
     <SettingsLayout>
-      <div className="flex flex-row justify-between w-full">
-        <h4 className="page-title">Categories</h4>
-        <Button className="ml-auto" onClick={() => {
-          setNewImage(null);
-          setError("");
-          setOpen(true);
-        }}>
-          Add Category
-        </Button>
-        <Dialog open={open} onOpenChange={(nextOpen) => {
+      <PageHeader
+        title="Categories"
+        description="Business categories shown to customers when browsing."
+        actions={
+          <Button
+            onClick={() => {
+              setNewImage(null);
+              setError("");
+              setOpen(true);
+            }}
+          >
+            <Plus />
+            Add Category
+          </Button>
+        }
+      />
+
+      <Dialog
+        open={open}
+        onOpenChange={(nextOpen) => {
           setOpen(nextOpen);
           if (!nextOpen) setNewImage(null);
-        }}>
-          <DialogContent className="sm:max-w-[425px]">
-            <DialogHeader>
-              <DialogTitle>Add Category</DialogTitle>
-            </DialogHeader>
-            {error && <p className="text-red-500">{error}</p>}
-            <form onSubmit={handleSubmit}>
-              <div className="grid gap-4">
-                <div className="grid gap-3">
-                  <Label htmlFor="new-category-image">Image</Label>
-                  <input type="file" name="image" id="new-category-image" accept="image/jpeg,image/png,image/webp" onChange={(e) => setNewImage(e.target.files?.[0] || null)} />
-                </div>
-                <div className="grid gap-3">
-                  <Label htmlFor="name">Name</Label>
-                  <Input id="name" name="name" value={form.name} onChange={handleChange} />
-                </div>
-              </div>
-              <DialogFooter>
-                <DialogClose asChild>
-                  <Button variant="outline" type="button">
-                    Cancel
-                  </Button>
-                </DialogClose>
-                <Button type="submit" disabled={isSaving}>{isSaving ? "Uploading..." : "Add"}</Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
-        <Dialog open={editOpen} onOpenChange={(nextOpen) => {
-          setEditOpen(nextOpen);
-          if (!nextOpen) setNewImage(null);
-        }}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Edit Category</DialogTitle>
-            </DialogHeader>
+        }}
+      >
+        <DialogContent className="sm:max-w-[425px]">
+          <DialogHeader>
+            <DialogTitle>Add Category</DialogTitle>
+            <DialogDescription>Upload an image (max 2MB) and give the category a name.</DialogDescription>
+          </DialogHeader>
+          {error && (
+            <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+              {error}
+            </p>
+          )}
+          <form onSubmit={handleSubmit}>
             <div className="grid gap-4">
-              <div className="grid gap-3">
-                <Label htmlFor="edit-category-image">Image</Label>
-                <input type="file" name="image" id="edit-category-image" accept="image/jpeg,image/png,image/webp" onChange={(e) => setNewImage(e.target.files?.[0] || null)} />
+              <div className="grid gap-2">
+                <Label htmlFor="new-category-image">Image</Label>
+                <Input
+                  type="file"
+                  name="image"
+                  id="new-category-image"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="cursor-pointer"
+                  onChange={(e) => setNewImage(e.target.files?.[0] || null)}
+                />
               </div>
-              <div className="grid gap-3">
+              <div className="grid gap-2">
                 <Label htmlFor="name">Name</Label>
-                <Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Category name" />
+                <Input id="name" name="name" value={form.name} onChange={handleChange} />
               </div>
             </div>
-            <DialogFooter className="mt-4">
-              <Button variant="secondary" onClick={() => setEditOpen(false)}>
-                Cancel
+            <DialogFooter className="mt-6 gap-2">
+              <DialogClose asChild>
+                <Button variant="outline" type="button">
+                  Cancel
+                </Button>
+              </DialogClose>
+              <Button type="submit" disabled={isSaving}>
+                {isSaving ? "Uploading..." : "Add"}
               </Button>
-              <Button onClick={handleUpdate} disabled={isSaving}>{isSaving ? "Uploading..." : "Update"}</Button>
             </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      </div>
-      <div className="flex">
-        <div className="flex">
-          <input type="search" className="bg-gray-50 border rounded focus:border-blue-500" placeholder="Search..." />
-        </div>
-      </div>
-      <div className="table-responsive">
-        <table className="w-full boo-table mt-3 border">
-          <thead>
-            <tr>
-              <th className="text-sm w-16">S.N</th>
-              <th className="text-left w-44 text-sm">Image</th>
-              <th className="text-left w-1/3 text-sm">Name</th>
-              <th className="text-left w-1/3 text-sm">Vendors</th>
-              <th className="text-left text-sm">Action</th>
-            </tr>
-          </thead>
-          <tbody>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={editOpen}
+        onOpenChange={(nextOpen) => {
+          setEditOpen(nextOpen);
+          if (!nextOpen) setNewImage(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-[425px]">
+          <DialogHeader>
+            <DialogTitle>Edit Category</DialogTitle>
+            <DialogDescription>Leave the image empty to keep the current one.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4">
+            <div className="grid gap-2">
+              <Label htmlFor="edit-category-image">Image</Label>
+              <Input
+                type="file"
+                name="image"
+                id="edit-category-image"
+                accept="image/jpeg,image/png,image/webp"
+                className="cursor-pointer"
+                onChange={(e) => setNewImage(e.target.files?.[0] || null)}
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="edit-category-name">Name</Label>
+              <Input
+                id="edit-category-name"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Category name"
+              />
+            </div>
+          </div>
+          <DialogFooter className="mt-4 gap-2">
+            <Button variant="outline" onClick={() => setEditOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={handleUpdate} disabled={isSaving}>
+              {isSaving ? "Uploading..." : "Update"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <TableCard
+        toolbar={
+          <>
+            <SearchInput value={search} onChange={setSearch} placeholder="Search categories..." />
+            <p className="text-sm text-muted-foreground">
+              {filteredCategories.length} {filteredCategories.length === 1 ? "category" : "categories"}
+            </p>
+          </>
+        }
+      >
+        <Table>
+          <TableHeader>
+            <TableRow className={tableHeadRowClass}>
+              <TableHead className={`${tableHeadClass} w-14`}>#</TableHead>
+              <TableHead className={`${tableHeadClass} w-24`}>Image</TableHead>
+              <TableHead className={tableHeadClass}>Name</TableHead>
+              <TableHead className={tableHeadClass}>Vendors</TableHead>
+              <TableHead className={`${tableHeadClass} text-right`}>Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {isLoading ? (
-              <tr>
-                <td colSpan="4" align="center" className="p-2">
-                  Loading
-                </td>
-              </tr>
-            ) : categories.length === 0 ? (
-              <tr>
-                <td colSpan="4" align="center" className="p-2">
-                  No any category found
-                </td>
-              </tr>
+              <TableLoadingRows columns={5} />
+            ) : filteredCategories.length === 0 ? (
+              <TableEmptyRow
+                columns={5}
+                icon={Layers}
+                title={query ? "No matching categories" : "No categories yet"}
+                description={query ? "Try a different search term." : "Add a category to get started."}
+              />
             ) : (
-              categories.map((category, idx) => (
-                <tr key={category.id} className="border-b">
-                  <td className="p-2 text-base text-center">{idx + 1}</td>
-                  <td className="P-2">
-                    <figure className="w-16 h-16 bg-gray-300 border rounded-md flex overflow-hidden">
-                      <img src={category.imageUrl} alt={category.name || "Category"} className="object-cover w-full h-full" />
+              filteredCategories.map((category, idx) => (
+                <TableRow key={category.id}>
+                  <TableCell className={`${tableCellClass} text-muted-foreground`}>{idx + 1}</TableCell>
+                  <TableCell className={tableCellClass}>
+                    <figure className="flex h-12 w-12 overflow-hidden rounded-lg border bg-muted">
+                      {category.imageUrl ? (
+                        <img
+                          src={category.imageUrl}
+                          alt={category.name || "Category"}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : null}
                     </figure>
-                  </td>
-                  <td className="p-2 text-base">
-                    <div className="font-bold">{category.name}</div>
-                  </td>
-                  <td>{category._count?.vendors || 0}</td>
-                  <td>
-                    <div className="flex gap-2">
-                      <a href="#" className="text-gray-500" onClick={() => handleEditClick(category)}>
-                        <PencilLineIcon size={20} weight="duotone" />
-                      </a>
-                      <a href="#" className="text-red-500" onClick={() => handleDeleteClick(category.id)}>
-                        <TrashIcon size={20} weight="duotone" />
-                      </a>
+                  </TableCell>
+                  <TableCell className={`${tableCellClass} font-medium text-foreground`}>{category.name}</TableCell>
+                  <TableCell className={tableCellClass}>
+                    <Badge variant="secondary" className="font-medium shadow-none">
+                      {category._count?.vendors || 0}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className={`${tableCellClass} text-right`}>
+                    <div className="flex justify-end gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-muted-foreground"
+                        aria-label="Edit category"
+                        onClick={() => handleEditClick(category)}
+                      >
+                        <PencilLineIcon size={18} />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-red-600 hover:bg-red-50 hover:text-red-700"
+                        aria-label="Delete category"
+                        onClick={() => handleDeleteClick(category.id)}
+                      >
+                        <TrashIcon size={18} />
+                      </Button>
                     </div>
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))
             )}
-          </tbody>
-        </table>
-      </div>
+          </TableBody>
+        </Table>
+      </TableCard>
+
       <ConfirmAlert
         open={openAlert}
         onOpenChange={setAlertOpen}

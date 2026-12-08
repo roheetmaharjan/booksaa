@@ -1,17 +1,6 @@
-"use client"
-import { UsersIcon, StorefrontIcon,UsersFourIcon } from "@phosphor-icons/react";
-import { usePathname,useRouter } from "next/navigation";
-
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-} from "@/components/ui/sidebar";
+"use client";
+import { UsersIcon, StorefrontIcon, UsersFourIcon } from "@phosphor-icons/react";
+import { AdminSectionNav } from "./AdminSectionNav";
 
 // Menu items.
 const items = [
@@ -23,7 +12,7 @@ const items = [
   {
     title: "Businesses",
     url: "/admin/businesses",
-    icon: StorefrontIcon,  
+    icon: StorefrontIcon,
   },
   {
     title: "Customers",
@@ -32,33 +21,6 @@ const items = [
   },
 ];
 
-export function UsersSidebar({startTransition}) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const handleNav = (href) => (e) =>{
-    e.preventDefault();
-    startTransition(()=>{
-      router.push(href);
-    })
-  }
-  return (
-      <SidebarMenu className="min-w-44 max-w-44 bg-gray-100 h-full px-2 py-3">
-        {items.map((item) => {
-          const isActive = pathname === item.url;
-          return (
-            <SidebarMenuItem
-              key={item.title}
-              className={isActive ? "bg-gray-200 font-bold" : ""}
-            >
-              <SidebarMenuButton asChild>
-                <button onClick={handleNav(`${item.url}`)}>
-                  <item.icon weight="duotone" size={30} />
-                  <span>{item.title}</span>
-                </button>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          );
-        })}
-      </SidebarMenu>
-  );
+export function UsersSidebar({ startTransition }) {
+  return <AdminSectionNav title="Accounts" items={items} startTransition={startTransition} />;
 }
