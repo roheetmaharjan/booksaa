@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 
 export default function BusinessFormsPage() {
@@ -15,10 +17,27 @@ export default function BusinessFormsPage() {
   const [formsAddOn, setFormsAddOn] = useState(null);
   const [billing, setBilling] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [opening, setOpening] = useState(false);
+  const [creatingForm, setCreatingForm] = useState(false);
+  const [openingFormId, setOpeningFormId] = useState("");
+  const [formDialogOpen, setFormDialogOpen] = useState(false);
+  const [formName, setFormName] = useState("");
+  const [formDescription, setFormDescription] = useState("");
   const [activating, setActivating] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [error, setError] = useState("");
+  const active = Boolean(business?.formsAddOnAvailable || business?.addOns?.some((item) => item.key === "forms"));
+  const pending = formsAddOn?.subscription?.status === "PENDING" || formsAddOn?.subscription?.status === "FAILED";
+
+  const refreshForms = useCallback(async (vendorId) => {
+    if (!vendorId) return;
+    const response = await fetch(`/api/integrations/forms/businesses/${vendorId}`, { cache: "no-store" });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Unable to load this business's forms.");
+    const vendorForms = Array.isArray(data.data)
+      ? data.data
+      : data.forms || data.data?.forms || [];
+    setForms(vendorForms);
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -37,10 +56,7 @@ export default function BusinessFormsPage() {
       setFormsAddOn(addon || null);
       const isAvailable = businessData.vendor?.formsAddOnAvailable || businessData.vendor?.addOns?.some((item) => item.key === "forms");
       if (isAvailable) {
-        const response = await fetch(`/api/integrations/forms/businesses/${businessData.vendor.id}`, { cache: "no-store" });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "Unable to load this business's forms.");
-        setForms(data.forms || data.data?.forms || []);
+        await refreshForms(businessData.vendor.id);
       } else {
         setForms([]);
       }
@@ -49,22 +65,67 @@ export default function BusinessFormsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [refreshForms]);
 
   useEffect(() => { load(); }, [load]);
 
-  const openBuilder = async () => {
-    setOpening(true);
+  useEffect(() => {
+    if (!business?.id || !active) return undefined;
+    const refreshOnReturn = () => {
+      refreshForms(business.id).catch((refreshError) => {
+        setError(refreshError.message || "Unable to refresh this business's forms.");
+      });
+    };
+    window.addEventListener("focus", refreshOnReturn);
+    return () => window.removeEventListener("focus", refreshOnReturn);
+  }, [active, business?.id, refreshForms]);
+
+  const createForm = async (event) => {
+    event.preventDefault();
+    if (!business?.id || !formName.trim()) return;
+    setCreatingForm(true);
+    setError("");
     try {
-      const response = await fetch("/api/integrations/forms/session", { method: "POST" });
+      const response = await fetch(`/api/integrations/forms/businesses/${business.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: formName.trim(), description: formDescription.trim() }),
+      });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Unable to open the form builder.");
+      if (!response.ok) throw new Error(result.error || "Unable to create form.");
+      setFormDialogOpen(false);
+      setFormName("");
+      setFormDescription("");
+      toast.success("Form created.");
+      await refreshForms(business.id);
+    } catch (createError) {
+      setError(createError.message || "Unable to create form.");
+    } finally {
+      setCreatingForm(false);
+    }
+  };
+
+  const openForm = async (form) => {
+    const formId = form.id || form._id;
+    if (!business?.id || !formId) {
+      setError("This form cannot be opened because Form Service did not return its ID.");
+      return;
+    }
+    setOpeningFormId(formId);
+    setError("");
+    try {
+      const response = await fetch(
+        `/api/integrations/forms/businesses/${encodeURIComponent(business.id)}/${encodeURIComponent(formId)}/session`,
+        { method: "POST" },
+      );
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Unable to open this form.");
       const url = result.data?.url || result.url;
-      if (!url) throw new Error("Form Service did not return a builder URL.");
+      if (!url) throw new Error("Form Service did not return a builder URL for this form.");
       window.location.assign(url);
     } catch (openError) {
-      setError(openError.message || "Unable to connect to Form Service.");
-      setOpening(false);
+      setError(openError.message || "Unable to open this form.");
+      setOpeningFormId("");
     }
   };
 
@@ -97,9 +158,6 @@ export default function BusinessFormsPage() {
     }
   };
 
-  const active = Boolean(business?.formsAddOnAvailable || business?.addOns?.some((item) => item.key === "forms"));
-  const pending = formsAddOn?.subscription?.status === "PENDING" || formsAddOn?.subscription?.status === "FAILED";
-
   if (loading) return <div className="p-6 text-sm text-muted-foreground">Loading Forms...</div>;
   return (
     <div className="space-y-6 p-4 md:p-6">
@@ -112,13 +170,18 @@ export default function BusinessFormsPage() {
         <Card>
           <CardHeader className="flex flex-row items-start justify-between gap-4">
             <div><CardTitle>Your forms</CardTitle><CardDescription>Only forms belonging to this business are shown here.</CardDescription></div>
-            <Button onClick={openBuilder} disabled={opening}>{opening ? "Connecting..." : "Open Form Builder"}</Button>
+            <Button onClick={() => setFormDialogOpen(true)}>Create new form</Button>
           </CardHeader>
           <CardContent>
             {forms.length ? <div className="divide-y rounded-md border">
-              {forms.map((form) => <div key={form.id || form._id} className="flex items-center justify-between gap-3 p-4">
+              {forms.map((form) => <div key={form.id || form._id || form.name} className="flex items-center justify-between gap-3 p-4">
                 <div><p className="font-medium">{form.name || form.title || "Untitled form"}</p><p className="text-xs text-muted-foreground">{form.updatedAt ? `Updated ${new Date(form.updatedAt).toLocaleDateString()}` : ""}</p></div>
-                <Badge variant="outline">{form.status || (form.published ? "Published" : "Draft")}</Badge>
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline">{form.status || (form.published ? "Published" : "Draft")}</Badge>
+                  <Button size="sm" variant="outline" onClick={() => openForm(form)} disabled={!form.id && !form._id || Boolean(openingFormId)}>
+                    {openingFormId === (form.id || form._id) ? "Opening..." : "Open form"}
+                  </Button>
+                </div>
               </div>)}
             </div> : <div className="rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground">No forms have been created for this business yet.</div>}
           </CardContent>
@@ -151,6 +214,45 @@ export default function BusinessFormsPage() {
             <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
             <Button onClick={activate} disabled={activating}>{activating ? "Activating..." : "Confirm and activate"}</Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={formDialogOpen} onOpenChange={setFormDialogOpen}>
+        <DialogContent>
+          <form onSubmit={createForm} className="space-y-5">
+            <DialogHeader>
+              <DialogTitle>Create a form</DialogTitle>
+              <DialogDescription>Enter a name and description for the new form.</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <label htmlFor="form-name" className="text-sm font-medium">Form name</label>
+                <Input
+                  id="form-name"
+                  autoFocus
+                  maxLength={200}
+                  value={formName}
+                  onChange={(event) => setFormName(event.target.value)}
+                  placeholder="e.g. Client intake form"
+                  required
+                />
+              </div>
+              <div className="space-y-2">
+                <label htmlFor="form-description" className="text-sm font-medium">Description</label>
+                <Textarea
+                  id="form-description"
+                  maxLength={2000}
+                  value={formDescription}
+                  onChange={(event) => setFormDescription(event.target.value)}
+                  placeholder="What is this form for?"
+                  rows={4}
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setFormDialogOpen(false)} disabled={creatingForm}>Cancel</Button>
+              <Button type="submit" disabled={creatingForm || !formName.trim()}>{creatingForm ? "Creating..." : "Create form"}</Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

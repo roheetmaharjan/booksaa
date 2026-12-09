@@ -15,7 +15,9 @@ The Form Service partner API must support:
 - `POST /api/v1/workspaces` with vendor details and `externalVendorId`; it returns the workspace `id`.
 - `PATCH /api/v1/workspaces/<workspaceId>` with `{ status: "ACTIVE" | "SUSPENDED" }` to sync the Booksaa Forms add-on state without deleting forms or submissions.
 - `GET /api/v1/forms` with `X-Company-Id: <workspaceId>` to list forms scoped to that vendor.
-- `POST /api/v1/sessions` with `kind: "builder"` and `X-Company-Id: <workspaceId>` to return a short-lived vendor-scoped builder URL.
+- `POST /api/v1/forms` with `X-Company-Id: <workspaceId>` and JSON `{ name, description }` to create a form in that vendor's workspace.
+- `POST /api/v1/sessions` with `kind: "builder"` and `X-Company-Id: <workspaceId>` to return a short-lived vendor-scoped builder URL. To open a specific form, include its `formId`; Form Service verifies the form belongs to that workspace and signs the ID into the session token.
+- Booksaa verifies the form belongs to the vendor workspace and redirects to the returned `/builder/session?token=...` SSO URL unchanged. Form Service completes the SSO handoff and redirects to the selected form's editor.
 
 All calls use the configured partner Client ID/Secret. Use HTTPS in deployed environments; local development may use `http://localhost`. The Business Forms API checks the Booksaa session and its add-on entitlement before accessing the vendor workspace. Super Admins can inspect a vendor's forms from that business's detail page.
 
