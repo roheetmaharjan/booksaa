@@ -25,6 +25,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { WarningDiamondIcon } from "@phosphor-icons/react";
 import { PROFESSIONAL_STATUS } from "@/constants/enums";
 import { useMutation } from "@/hooks/useMutation";
+import AccessLevelSelect from "@/components/common/AccessLevelSelect";
+import { DEFAULT_PROFESSIONAL_ACCESS_LEVEL } from "@/constants/access-levels";
 
 export default function AddProfessional({
   open,
@@ -69,6 +71,7 @@ export default function AddProfessional({
     phone: "",
     role: "",
     status: "",
+    accessLevel: DEFAULT_PROFESSIONAL_ACCESS_LEVEL,
     locationId: locationId || "",
   });
 
@@ -86,6 +89,7 @@ export default function AddProfessional({
     phone: { required: true, message: "Phone is required" },
     role: { required: true, message: "Role is required" },
     status: { required: true, message: "Status is required" },
+    accessLevel: { required: true, message: "Access level is required" },
   };
 
   const {
@@ -296,6 +300,12 @@ export default function AddProfessional({
                   )}
                 </div>
               </div>
+
+              <AccessLevelSelect
+                value={professionalForm.accessLevel}
+                onChange={(value) => handleProfessionalChange({ target: { name: "accessLevel", value } })}
+                error={formErrors.accessLevel}
+              />
             </fieldset>
 
             <DialogFooter className="mt-4">

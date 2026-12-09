@@ -17,6 +17,8 @@ import { useFormState } from "@/hooks/useFormState";
 import { useMutation } from "@/hooks/useMutation";
 import { PROFESSIONAL_STATUS } from "@/constants/enums";
 import { validateForm } from "@/utils/formValidator";
+import AccessLevelSelect from "@/components/common/AccessLevelSelect";
+import { DEFAULT_PROFESSIONAL_ACCESS_LEVEL } from "@/constants/access-levels";
 
 export default function EditProfessional({
   openEdit,
@@ -41,6 +43,7 @@ export default function EditProfessional({
     role: "",
     phone: "",
     status: "",
+    accessLevel: DEFAULT_PROFESSIONAL_ACCESS_LEVEL,
     locationId: "",
   });
 
@@ -53,6 +56,7 @@ export default function EditProfessional({
         role: professional.role ? String(professional.role.id) : "",
         status: professional.status || "",
         phone: professional.phone || "",
+        accessLevel: professional.accessLevel || DEFAULT_PROFESSIONAL_ACCESS_LEVEL,
         locationId: professional.locationId || locationId || "",
       });
     }
@@ -65,6 +69,7 @@ export default function EditProfessional({
     role: { required: true, message: "Role is required" },
     phone: { required: true, message: "Phone number is required" },
     status: { required: true, message: "Status is required" },
+    accessLevel: { required: true, message: "Access level is required" },
   };
 
   const {
@@ -96,6 +101,7 @@ export default function EditProfessional({
         role: "",
         phone: "",
         status: "",
+        accessLevel: DEFAULT_PROFESSIONAL_ACCESS_LEVEL,
         locationId: "",
       });
       if (onEdited) onEdited();
@@ -196,6 +202,13 @@ export default function EditProfessional({
               {formErrors.status && <p className="text-sm text-red-500">{formErrors.status}</p>}
             </div>
           </div>
+
+          <AccessLevelSelect
+            id="edit-accessLevel"
+            value={professionalForm.accessLevel}
+            onChange={(value) => handleProfessionalChange({ target: { name: "accessLevel", value } })}
+            error={formErrors.accessLevel}
+          />
 
           {/* Footer */}
           <DialogFooter className="mt-4">

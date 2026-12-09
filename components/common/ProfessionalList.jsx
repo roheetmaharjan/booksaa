@@ -12,6 +12,7 @@ import { useFetch } from "@/hooks/useFetch";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { UsersRound } from "lucide-react";
+import { getAccessLevel } from "@/constants/access-levels";
 import { dataTableClass, TableFrame, TableEmptyRow, StatusBadge } from "@/components/common/DataTable";
 
 export default function ProfessionalList({ vendorId, locationId, canManage = false }) {
@@ -155,6 +156,7 @@ export default function ProfessionalList({ vendorId, locationId, canManage = fal
                 <TableHead className="w-14">#</TableHead>
                 <TableHead>Professional Name</TableHead>
                 <TableHead>Role</TableHead>
+                <TableHead>Access Level</TableHead>
                 <TableHead>Phone</TableHead>
                 <TableHead>Status</TableHead>
                 {showActionButton && <TableHead className="text-right">Actions</TableHead>}
@@ -170,6 +172,9 @@ export default function ProfessionalList({ vendorId, locationId, canManage = fal
                       <p className="text-xs text-muted-foreground">{professional.email}</p>
                     </TableCell>
                     <TableCell>{professional.role?.name || "-"}</TableCell>
+                    <TableCell>
+                      <Badge variant="outline">{getAccessLevel(professional.accessLevel)?.label || "Professionals"}</Badge>
+                    </TableCell>
                     <TableCell className="whitespace-nowrap">{professional.phone || "-"}</TableCell>
                     <TableCell>
                       <StatusBadge status={professional.status === "ACTIVE" ? "ACTIVE" : "INACTIVE"} />
@@ -189,7 +194,7 @@ export default function ProfessionalList({ vendorId, locationId, canManage = fal
                   </TableRow>
                 ))
               ) : (
-                <TableEmptyRow columns={showActionButton ? 6 : 5} icon={UsersRound} title="No professionals found." />
+                <TableEmptyRow columns={showActionButton ? 7 : 6} icon={UsersRound} title="No professionals found." />
               )}
             </TableBody>
           </Table>

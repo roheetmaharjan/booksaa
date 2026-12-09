@@ -26,6 +26,7 @@ import Locations, { getLocationLabel } from "@/components/settings/Locations";
 import Notifications from "@/components/settings/Notifications";
 import BusinessSettingsForm from "@/components/settings/BusinessSettingsForm";
 import TaxAndCharges from "@/components/settings/TaxAndCharges";
+import AccessLevels from "@/components/settings/AccessLevels";
 import { slugifyText } from "@/lib/utils";
 import { RichTextEditor } from "@/components/common/RichTextEditor";
 
@@ -51,6 +52,7 @@ const SETTINGS_TAB_GROUPS = [
     tabs: [
       { value: "notifications", label: "Notifications" },
       { value: "team", label: "Team & Access" },
+      { value: "access-levels", label: "Access Levels" },
       { value: "security", label: "Security & Account" },
       { value: "billing", label: "Billing & Usage" },
     ],
@@ -697,6 +699,9 @@ export default function SettingsPage() {
                     <Button asChild><Link href={`/${params.slug}/professionals`}>Manage team members</Link></Button>
                   </CardContent>
                 </Card>
+              </TabsContent>
+              <TabsContent value="access-levels" className="mt-0 min-w-0">
+                <AccessLevels slug={params.slug} />
               </TabsContent>
               <TabsContent value="security" className="mt-0 min-w-0">
                 <Card>
