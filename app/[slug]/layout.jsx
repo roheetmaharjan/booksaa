@@ -8,6 +8,11 @@ import { getSubscriptionState } from "@/lib/subscription-state";
 export default async function VendorLayout({ children }) {
   const session = await getCurrentSession();
 
+  // Middleware already does this; kept here so the vendor dashboard never renders for a professional.
+  if (session?.role === "PROFESSIONAL") {
+    redirect("/professional");
+  }
+
   if (session?.role === "VENDOR") {
     const vendor = await prisma.vendors.findUnique({
       where: { userId: session.id },

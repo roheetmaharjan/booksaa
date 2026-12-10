@@ -35,9 +35,32 @@ export function isAssignableAccessLevel(key) {
   return ASSIGNABLE_ACCESS_LEVELS.some((level) => level.key === key);
 }
 
+export const ACCESS_LEVEL_NAME_MAX = 50;
+export const ACCESS_LEVEL_DESCRIPTION_MAX = 200;
+
+/** Validates a custom level's name and description. Returns { name, description } or { error }. */
+export function validateAccessLevelDetails({ name, description } = {}) {
+  const cleanName = typeof name === "string" ? name.trim().replace(/\s+/g, " ") : "";
+  if (!cleanName) return { error: "Enter a name for the access level." };
+  if (cleanName.length > ACCESS_LEVEL_NAME_MAX) return { error: `Name must be ${ACCESS_LEVEL_NAME_MAX} characters or fewer.` };
+  if (description !== undefined && description !== null && typeof description !== "string") return { error: "Description must be text." };
+  const cleanDescription = typeof description === "string" ? description.trim() : "";
+  if (cleanDescription.length > ACCESS_LEVEL_DESCRIPTION_MAX) return { error: `Description must be ${ACCESS_LEVEL_DESCRIPTION_MAX} characters or fewer.` };
+  return { name: cleanName, description: cleanDescription || null };
+}
+
 // type "switch": value is a boolean.
 // type "access": value is { view, modify } limited to the listed modes; modify implies view.
 export const PERMISSION_GROUPS = [
+  {
+    key: "team",
+    label: "Team",
+    permissions: [
+      { key: "manageProfessionals", label: "Manage Professionals", description: "View, add, edit and remove professionals, assign their services, location and access level, and manage their logins.", type: "access", modes: ["view", "modify"] },
+      { key: "manageWorkingHours", label: "Manage Working Hours and Time Off", description: "View and change other professionals' working hours and time off.", type: "access", modes: ["view", "modify"] },
+      { key: "manageAccessLevels", label: "Manage Access Levels", description: "View, create, edit and delete access levels.", type: "access", modes: ["view", "modify"] },
+    ],
+  },
   {
     key: "calendar",
     label: "Calendar",
@@ -106,6 +129,9 @@ export const DEFAULT_PERMISSIONS = {
   OWNER: FULL_ACCESS,
   MANAGER: { ...FULL_ACCESS },
   ADMIN: {
+    manageProfessionals: ALL,
+    manageWorkingHours: ALL,
+    manageAccessLevels: VIEW,
     manageCalendar: VIEW,
     manageOwnCalendar: ALL,
     manageOtherCalendars: ALL,
@@ -126,6 +152,9 @@ export const DEFAULT_PERMISSIONS = {
     editOwnTimeCard: ALL,
   },
   PROFESSIONAL: {
+    manageProfessionals: NONE,
+    manageWorkingHours: NONE,
+    manageAccessLevels: NONE,
     manageCalendar: NONE,
     manageOwnCalendar: ALL,
     manageOtherCalendars: NONE,

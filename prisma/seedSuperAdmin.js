@@ -4,7 +4,7 @@ const prisma = new PrismaClient();
 import bcrypt from 'bcrypt';
 
 async function main() {
-  const roles = ['ADMIN', 'VENDOR', 'CUSTOMER'];
+  const roles = ['ADMIN', 'VENDOR', 'CUSTOMER', 'PROFESSIONAL'];
 
   for (const roleName of roles) {
     await prisma.role.upsert({

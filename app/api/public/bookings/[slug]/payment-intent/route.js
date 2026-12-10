@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getVerifiedEmail } from "@/lib/guest-booking-otp";
 import { getEffectivePaymentRequirement, getGuestBookingSelection, getRequiredDeposit, hashVerificationToken } from "@/lib/public-booking";
 import { DEFAULT_VENDOR_SETTINGS, getZonedDayBounds, isBookingWithinWindow } from "@/lib/business-settings";
+import { checkProfessionalAvailability } from "@/lib/professional-availability";
 import { roundCurrencyAmount, toMinorCurrencyUnits } from "@/lib/booking-deposit";
 import { buildEsewaPaymentFields, ESEWA_SANDBOX_PAYMENT_URL } from "@/lib/esewa";
 import { calculateBookingPricing, createBookingPricingSnapshots, getBookingPricingFields, getBookingPricingLine, loadVendorPricingRules } from "@/lib/booking-pricing";
@@ -135,10 +136,20 @@ export async function POST(request, { params }) {
           vendorId: vendor.id,
           locationId: selection.locationId,
         },
-        select: { id: true },
+        select: { id: true, name: true },
       });
       if (!professional) {
         return NextResponse.json({ success: false, message: "The selected professional is no longer available." }, { status: 404 });
+      }
+      // Checked before any payment is started: working hours and time off.
+      const unavailable = await checkProfessionalAvailability(
+        professional,
+        selection.scheduledAt,
+        new Date(selection.scheduledAt.getTime() + Number(service.duration) * 60 * 1000),
+        settings.timeZone,
+      );
+      if (unavailable) {
+        return NextResponse.json({ success: false, message: unavailable.message, code: unavailable.code }, { status: 409 });
       }
     }
 

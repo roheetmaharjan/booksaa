@@ -1,125 +1,66 @@
-import { useState, useEffect, lazy } from "react";
+"use client";
+
+import { useState } from "react";
 import { TrashIcon, PencilLineIcon, InfoIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import Loading from "@/components/common/Loading";
 import AddProfessional from "@/components/modals/AddProfessional";
 import ConfirmAlert from "@/components/common/ConfirmAlert";
 import EditProfessional from "@/components/modals/EditProfessional";
-import { useFetch } from "@/hooks/useFetch";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { UsersRound } from "lucide-react";
 import { getAccessLevel } from "@/constants/access-levels";
 import { dataTableClass, TableFrame, TableEmptyRow, StatusBadge } from "@/components/common/DataTable";
+import { LoginStateBadge } from "@/components/team/LoginPanel";
+import { can, teamRequest, useTeamData } from "@/components/team/team-api";
 
+/**
+ * The team table with add / edit / delete. Data comes from /api/professional-portal/team, so it
+ * works for business owners, platform admins (pass vendorId) and professionals with Team
+ * permissions in the portal (vendorId optional). Buttons follow the viewer's permissions.
+ */
 export default function ProfessionalList({ vendorId, locationId, canManage = false }) {
   const [openAddProfessional, setAddProfessionalOpen] = useState(false);
   const [openEditProfessional, setEditProfessionalOpen] = useState(false);
   const [selectedProfessional, setSelectedProfessional] = useState(null);
-  const [vendor, setVendorDetail] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [openAlert, setAlertOpen] = useState(false);
-  const {
-    data: fetchedRoles,
-    rolesLoading,
-    error,
-  } = useFetch(`${process.env.NEXT_PUBLIC_API_URL}/api/professional-roles`, {
-    lazy: true,
-  });
-
-  const [roles, setRoles] = useState([]);
-  useEffect(() => {
-    if (fetchedRoles) {
-      setRoles(fetchedRoles);
-    }
-  }, [fetchedRoles]);
-
+  const { data: team, loading, error, reload } = useTeamData(vendorId);
   const pathname = usePathname();
-  const router = useRouter();
-
-  useEffect(() => {
-    if (!vendorId) return;
-    setLoading(true);
-    const url = locationId ? `${process.env.NEXT_PUBLIC_API_URL}/api/businesses/${vendorId}?locationId=${locationId}` : `${process.env.NEXT_PUBLIC_API_URL}/api/businesses/${vendorId}`;
-    fetch(url)
-      .then((res) => res.json())
-      .then((data) => {
-        setVendorDetail(data);
-        setLoading(false);
-      })
-      .catch((err) => {
-        setVendorDetail(null);
-        setLoading(false);
-        toast.error(err.message);
-      });
-  }, [vendorId, locationId]);
 
   if (loading) return <Loading />;
-  if (!vendor) return <p>No vendor found.</p>;
+  if (!team) return <p>{error || "No vendor found."}</p>;
 
-  const professionalLimit = Number(vendor.subscriptionProfessionalLimit || vendor.billingSummary?.professionalCount || vendor.plan?.professional || 1);
-  const currentProfessionalCount = Number(vendor.billingSummary?.actualProfessionalCount || vendor.professionals?.length || 0);
-  const canAddProfessional = currentProfessionalCount < professionalLimit;
+  const viewer = team.viewer;
+  const manageAllowed = canManage || pathname.includes("edit-business") || viewer.kind === "staff";
+  const canModify = manageAllowed && can(viewer, "manageProfessionals", "modify");
+  const professionals = locationId ? team.professionals.filter((professional) => professional.locationId === locationId) : team.professionals;
+  const showLocation = !locationId && team.locations.length > 1;
 
-  // show button only if pathname contains "edit-business" or canManage is true
-  const showAddButton = canManage || pathname.includes("edit-business");
-  const showActionButton = canManage || pathname.includes("edit-business");
-
-  const handleDeleteProfessionalClick = (professional) => {
-    setSelectedProfessional(professional);
-    setAlertOpen(true);
-  };
-
-  const handleEditProfessionalClick = (professional) => {
-    setSelectedProfessional(professional);
-    setEditProfessionalOpen(true);
-  };
-
-  const withSelectedLocation = (href) => {
-    if (!selectedLocationId) return href;
-    const params = new URLSearchParams(searchParams.toString());
-    params.set("locationId", selectedLocationId);
-    return `${href}?${params.toString()}`;
-  };
-
-  const navigateTo = (href) => {
-    setProfileOpen(false);
-
-    if (startTransition) {
-      startTransition(() => router.push(href));
-      return;
-    }
-
-    router.push(href);
-  };
+  const professionalLimit = Number(team.business.professionalLimit || 1);
+  const canAddProfessional = team.business.professionalCount < professionalLimit;
+  const defaultLocationId = locationId || team.locations[0]?.id;
 
   const handleDeleteProfessional = async () => {
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/professionals/${selectedProfessional.id}`, {
-        method: "DELETE",
-      });
-      const data = await res.json();
-      if (res.ok) {
-        toast.success("Professional deleted successfully");
-        const updated = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/businesses/${vendorId}`).then((res) => res.json());
-        setVendorDetail(updated);
-      } else {
-        toast.error(data.error || "Failed to delete professional");
-      }
-    } catch (error) {
-      console.error("Delete error:", error);
-      toast.error("An error occured");
+      await teamRequest(`/api/professionals/${selectedProfessional.id}`, { method: "DELETE" });
+      toast.success("Professional deleted successfully");
+      await reload();
+    } catch (err) {
+      toast.error(err.message || "Failed to delete professional");
     }
   };
+
+  const columns = 7 + (showLocation ? 1 : 0) + (canModify ? 1 : 0);
 
   return (
     <>
       <div className="card">
         <div className="card-header">
-          {showAddButton && (
+          {canModify && (
             <>
               {canAddProfessional ? (
                 <Button onClick={() => setAddProfessionalOpen(true)}>Add Professional</Button>
@@ -135,14 +76,10 @@ export default function ProfessionalList({ vendorId, locationId, canManage = fal
                 <AddProfessional
                   open={openAddProfessional}
                   setAddProfessionalOpen={setAddProfessionalOpen}
-                  vendorId={vendorId}
-                  roles={roles}
-                  vendor={vendor}
-                  locationId={locationId || vendor.selectedLocationId}
-                  onAdded={async () => {
-                    const updatedVendor = await fetch(locationId ? `${process.env.NEXT_PUBLIC_API_URL}/api/businesses/${vendorId}?locationId=${locationId}` : `${process.env.NEXT_PUBLIC_API_URL}/api/businesses/${vendorId}`).then((r) => r.json());
-                    setVendorDetail(updatedVendor);
-                  }}
+                  vendorId={vendorId || team.business.id}
+                  roles={team.roles}
+                  locationId={defaultLocationId}
+                  onAdded={reload}
                 />
               )}
             </>
@@ -150,72 +87,115 @@ export default function ProfessionalList({ vendorId, locationId, canManage = fal
         </div>
         <div className="card-body">
           <TableFrame className="mt-3">
-          <Table className={dataTableClass}>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-14">#</TableHead>
-                <TableHead>Professional Name</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead>Access Level</TableHead>
-                <TableHead>Phone</TableHead>
-                <TableHead>Status</TableHead>
-                {showActionButton && <TableHead className="text-right">Actions</TableHead>}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {vendor.professionals?.length > 0 ? (
-                vendor.professionals.map((professional, index) => (
-                  <TableRow key={professional.id}>
-                    <TableCell className="text-muted-foreground">{index + 1}</TableCell>
-                    <TableCell>
-                      <p className="font-medium text-foreground">{professional.name}</p>
-                      <p className="text-xs text-muted-foreground">{professional.email}</p>
-                    </TableCell>
-                    <TableCell>{professional.role?.name || "-"}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline">{getAccessLevel(professional.accessLevel)?.label || "Professionals"}</Badge>
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">{professional.phone || "-"}</TableCell>
-                    <TableCell>
-                      <StatusBadge status={professional.status === "ACTIVE" ? "ACTIVE" : "INACTIVE"} />
-                    </TableCell>
-                    {showActionButton && (
-                      <TableCell className="text-right">
-                        <div className="flex justify-end gap-1">
-                          <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" aria-label="Edit professional" onClick={() => handleEditProfessionalClick(professional)}>
-                            <PencilLineIcon size={18} />
-                          </Button>
-                          <Button variant="ghost" size="icon" className="h-8 w-8 text-red-600 hover:bg-red-50 hover:text-red-700" aria-label="Delete professional" onClick={() => handleDeleteProfessionalClick(professional)}>
-                            <TrashIcon size={18} />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    )}
-                  </TableRow>
-                ))
-              ) : (
-                <TableEmptyRow columns={showActionButton ? 7 : 6} icon={UsersRound} title="No professionals found." />
-              )}
-            </TableBody>
-          </Table>
+            <Table className={dataTableClass}>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-14">#</TableHead>
+                  <TableHead>Professional Name</TableHead>
+                  <TableHead>Role</TableHead>
+                  {showLocation && <TableHead>Location</TableHead>}
+                  <TableHead>Access Level</TableHead>
+                  <TableHead>Services</TableHead>
+                  <TableHead>Login</TableHead>
+                  <TableHead>Status</TableHead>
+                  {canModify && <TableHead className="text-right">Actions</TableHead>}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {professionals.length > 0 ? (
+                  professionals.map((professional, index) => {
+                    const isSelf = viewer.professionalId === professional.id;
+                    return (
+                      <TableRow key={professional.id}>
+                        <TableCell className="text-muted-foreground">{index + 1}</TableCell>
+                        <TableCell>
+                          <p className="font-medium text-foreground">{professional.name}{isSelf && <span className="ml-1 text-xs text-muted-foreground">(you)</span>}</p>
+                          <p className="text-xs text-muted-foreground">{professional.email}</p>
+                          {professional.phone && <p className="text-xs text-muted-foreground">{professional.phone}</p>}
+                        </TableCell>
+                        <TableCell>{professional.role?.name || "-"}</TableCell>
+                        {showLocation && <TableCell>{professional.location?.name || professional.location?.address || "-"}</TableCell>}
+                        <TableCell>
+                          <Badge variant="outline">{professional.accessLevelRef?.name || getAccessLevel(professional.accessLevel)?.label || "Professionals"}</Badge>
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-sm">
+                          {professional.services.length ? (
+                            <span title={professional.services.map((service) => service.name).join(", ")}>
+                              {professional.services.length} service{professional.services.length === 1 ? "" : "s"}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">None</span>
+                          )}
+                        </TableCell>
+                        <TableCell><LoginStateBadge state={professional.loginState} /></TableCell>
+                        <TableCell>
+                          <StatusBadge status={professional.status === "ACTIVE" ? "ACTIVE" : "INACTIVE"} />
+                        </TableCell>
+                        {canModify && (
+                          <TableCell className="text-right">
+                            <div className="flex justify-end gap-1">
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8 text-muted-foreground"
+                                aria-label="Edit professional"
+                                onClick={() => {
+                                  setSelectedProfessional(professional);
+                                  setEditProfessionalOpen(true);
+                                }}
+                              >
+                                <PencilLineIcon size={18} />
+                              </Button>
+                              {!isSelf && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8 text-red-600 hover:bg-red-50 hover:text-red-700"
+                                  aria-label="Delete professional"
+                                  onClick={() => {
+                                    setSelectedProfessional(professional);
+                                    setAlertOpen(true);
+                                  }}
+                                >
+                                  <TrashIcon size={18} />
+                                </Button>
+                              )}
+                            </div>
+                          </TableCell>
+                        )}
+                      </TableRow>
+                    );
+                  })
+                ) : (
+                  <TableEmptyRow columns={columns} icon={UsersRound} title="No professionals found." />
+                )}
+              </TableBody>
+            </Table>
           </TableFrame>
         </div>
       </div>
-      {selectedProfessional && (
+      {selectedProfessional && openEditProfessional && (
         <EditProfessional
           openEdit={openEditProfessional}
           setEditProfessionalOpen={setEditProfessionalOpen}
-          vendorId={vendorId}
+          vendorId={vendorId || team.business.id}
           professional={selectedProfessional}
-          roles={roles}
-          locationId={locationId || vendor.selectedLocationId}
-          onEdited={async () => {
-            const updatedVendor = await fetch(locationId ? `${process.env.NEXT_PUBLIC_API_URL}/api/businesses/${vendorId}?locationId=${locationId}` : `${process.env.NEXT_PUBLIC_API_URL}/api/businesses/${vendorId}`).then((r) => r.json());
-            setVendorDetail(updatedVendor);
-          }}
+          roles={team.roles}
+          locationId={locationId}
+          onEdited={reload}
         />
       )}
-      {openAlert && <ConfirmAlert open={openAlert} onOpenChange={setAlertOpen} title="Delete Professional?" description={selectedProfessional ? `Are you sure you want to delete professional "${selectedProfessional.name}"?` : "Are you sure you want to delete this professional?"} confirmLabel="Delete" cancelLabel="Cancel" onConfirm={handleDeleteProfessional} />}
+      {openAlert && (
+        <ConfirmAlert
+          open={openAlert}
+          onOpenChange={setAlertOpen}
+          title="Delete Professional?"
+          description={selectedProfessional ? `Are you sure you want to delete professional "${selectedProfessional.name}"? Their login is removed too.` : "Are you sure you want to delete this professional?"}
+          confirmLabel="Delete"
+          cancelLabel="Cancel"
+          onConfirm={handleDeleteProfessional}
+        />
+      )}
     </>
   );
 }

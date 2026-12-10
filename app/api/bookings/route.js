@@ -5,6 +5,7 @@ import { getVendorSettings, getZonedDateParts, getZonedDayBounds, zonedDateTimeT
 import { getEffectivePaymentRequirement, getRequiredDeposit } from "@/lib/public-booking";
 import { roundCurrencyAmount } from "@/lib/booking-deposit";
 import { hasScheduleOverlap } from "@/lib/booking-workspace";
+import { checkProfessionalAvailability, getUnavailableReason, loadProfessionalSchedules } from "@/lib/professional-availability";
 import { calculateBookingPricing, createBookingPricingSnapshots, getBookingPricingFields, getBookingPricingLine, loadVendorPricingRules } from "@/lib/booking-pricing";
 import { sendPaymentLinkEmail, sendBookingConfirmationEmail } from "@/lib/emails/sendBookingEmails";
 import { BookingStatus } from "@/constants/enums";
@@ -153,6 +154,7 @@ export async function POST(req) {
     let findBusyProfessionals = null;
     let candidateProfessionals = [];
     let additionEndTime = null;
+    let offScheduleIds = new Set();
     if (body.addToBookingId) {
       existingBooking = await prisma.bookings.findFirst({
         where: { id: body.addToBookingId, service: { vendorId: vendor.id } },
@@ -265,16 +267,39 @@ export async function POST(req) {
         });
       };
 
+      // Professionals outside their working hours or on time off count as busy too.
+      const schedules = await loadProfessionalSchedules(candidateIds, {
+        from: new Date(requestedStartTime.getTime() - 24 * 60 * 60 * 1000),
+        to: new Date(additionEndTime.getTime() + 24 * 60 * 60 * 1000),
+      });
+      offScheduleIds = new Set(candidateIds.filter((id) => getUnavailableReason(schedules.get(id), requestedStartTime, additionEndTime, vendorSettings.timeZone)));
+      const scheduleReason = getUnavailableReason(schedules.get(professional.id), requestedStartTime, additionEndTime, vendorSettings.timeZone, professional.name);
+
       const busyBookings = await findBusyProfessionals(prisma);
       const busyProfessionalIds = new Set(busyBookings.map((booking) => booking.professionalId));
-      if (professional.status !== "ACTIVE" || busyProfessionalIds.has(professional.id)) {
+      if (professional.status !== "ACTIVE" || busyProfessionalIds.has(professional.id) || scheduleReason) {
         return Response.json({
-          error: `${professional.name} is unavailable during the selected time. Choose an available professional or select a different date and time.`,
+          error: scheduleReason && !busyProfessionalIds.has(professional.id)
+            ? scheduleReason.message
+            : `${professional.name} is unavailable during the selected time. Choose an available professional or select a different date and time.`,
           code: "PROFESSIONAL_UNAVAILABLE",
-          availableProfessionals: candidateProfessionals.filter((candidate) => !busyProfessionalIds.has(candidate.id)),
+          ...(scheduleReason ? { reason: scheduleReason.code } : {}),
+          availableProfessionals: candidateProfessionals.filter((candidate) => !busyProfessionalIds.has(candidate.id) && !offScheduleIds.has(candidate.id)),
         }, { status: 409 });
       }
 
+    }
+
+    // New appointment with a chosen professional: they must be working and not on time off.
+    if (!existingBooking && body.professionalId) {
+      const chosen = await prisma.professional.findFirst({ where: { id: body.professionalId, vendorId: vendor.id }, select: { id: true, name: true } });
+      if (chosen) {
+        const appointmentEnd = new Date(requestedStartTime.getTime() + services.reduce((total, service) => total + Number(service.duration || 30), 0) * 60 * 1000);
+        const scheduleReason = await checkProfessionalAvailability(chosen, requestedStartTime, appointmentEnd, vendorSettings.timeZone);
+        if (scheduleReason) {
+          return Response.json({ error: scheduleReason.message, code: "PROFESSIONAL_UNAVAILABLE", reason: scheduleReason.code }, { status: 409 });
+        }
+      }
     }
 
     // Customer resolution
@@ -417,7 +442,7 @@ export async function POST(req) {
         if (!currentProfessional || currentBusyProfessionalIds.has(professional.id)) {
           return {
             unavailable: true,
-            availableProfessionals: candidateProfessionals.filter((candidate) => !currentBusyProfessionalIds.has(candidate.id)),
+            availableProfessionals: candidateProfessionals.filter((candidate) => !currentBusyProfessionalIds.has(candidate.id) && !offScheduleIds.has(candidate.id)),
           };
         }
       }

@@ -1,7 +1,7 @@
-import bcrypt from "bcrypt";
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { hashPasswordResetToken } from "@/utils/passwordReset";
+import { findValidToken, setPasswordWithToken, validateNewPassword } from "@/lib/password-tokens";
+
+const INVALID_RESET_LINK = "This password reset link is invalid or has expired.";
 
 export async function POST(request) {
   try {
@@ -12,64 +12,23 @@ export async function POST(request) {
       typeof body?.confirmPassword === "string" ? body.confirmPassword : "";
 
     if (!token) {
-      return NextResponse.json(
-        { error: "This password reset link is invalid or has expired." },
-        { status: 400 },
-      );
+      return NextResponse.json({ error: INVALID_RESET_LINK }, { status: 400 });
     }
 
-    if (password.length < 8) {
-      return NextResponse.json(
-        { error: "Password must be at least 8 characters." },
-        { status: 400 },
-      );
+    const passwordError = validateNewPassword(password, confirmPassword);
+    if (passwordError) {
+      return NextResponse.json({ error: passwordError }, { status: 400 });
     }
 
-    if (password !== confirmPassword) {
-      return NextResponse.json(
-        { error: "Passwords do not match." },
-        { status: 400 },
-      );
+    const tokenRow = await findValidToken(token);
+    if (!tokenRow) {
+      return NextResponse.json({ error: INVALID_RESET_LINK }, { status: 400 });
     }
 
-    const tokenHash = hashPasswordResetToken(token);
-    const resetToken = await prisma.passwordResetToken.findUnique({
-      where: { tokenHash },
-      select: { userId: true, expiresAt: true },
-    });
-
-    if (!resetToken || resetToken.expiresAt <= new Date()) {
-      if (resetToken) {
-        await prisma.passwordResetToken.deleteMany({ where: { tokenHash } });
-      }
-      return NextResponse.json(
-        { error: "This password reset link is invalid or has expired." },
-        { status: 400 },
-      );
-    }
-
-    const hashedPassword = await bcrypt.hash(password, 10);
-    const updated = await prisma.$transaction(async (transaction) => {
-      const consumedToken = await transaction.passwordResetToken.deleteMany({
-        where: { tokenHash, expiresAt: { gt: new Date() } },
-      });
-
-      if (consumedToken.count !== 1) {
-        return false;
-      }
-
-      await transaction.users.update({
-        where: { id: resetToken.userId },
-        data: { password: hashedPassword },
-      });
-      return true;
-    });
-
+    // Also activates a professional whose invitation was still pending.
+    const updated = await setPasswordWithToken(tokenRow, password);
     if (!updated) {
-      return NextResponse.json(
-        { error: "This password reset link is invalid or has expired." },
-        { status: 400 },
-      );
+      return NextResponse.json({ error: INVALID_RESET_LINK }, { status: 400 });
     }
 
     return NextResponse.json({ message: "Password updated successfully." });

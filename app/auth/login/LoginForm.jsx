@@ -28,7 +28,7 @@ export default function LoginPage() {
     });
 
     if (result?.error) {
-      setError("Invalid credentials. Please try again.");
+      setError(result.error || "Invalid credentials. Please try again.");
       setLoading(false);
     } else if (result?.ok) {
       try {

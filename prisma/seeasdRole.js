@@ -6,7 +6,8 @@ async function main() {
         data:[
             {name: 'ADMIN'},
             {name: 'VENDOR'},
-            {name: 'CUSTOMER'}
+            {name: 'CUSTOMER'},
+            {name: 'PROFESSIONAL'}
         ],
         skipDuplicates : true,
     })

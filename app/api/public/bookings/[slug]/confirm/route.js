@@ -7,6 +7,7 @@ import { getVerifiedEmail } from "@/lib/guest-booking-otp";
 import { sendGuestBookingConfirmationEmail } from "@/lib/emails/guestBooking";
 import { getGuestBookingSelection, getRequiredDeposit, getEffectivePaymentRequirement, hashVerificationToken } from "@/lib/public-booking";
 import { DEFAULT_VENDOR_SETTINGS, getZonedDayBounds, isBookingWithinWindow } from "@/lib/business-settings";
+import { assertProfessionalAvailable } from "@/lib/professional-availability";
 import { roundCurrencyAmount, toMinorCurrencyUnits } from "@/lib/booking-deposit";
 import { ESEWA_SANDBOX_STATUS_URL, verifyEsewaResponse } from "@/lib/esewa";
 import { calculateBookingPricing, createBookingPricingSnapshots, getBookingPricingFields, getBookingPricingLine, loadVendorPricingRules } from "@/lib/booking-pricing";
@@ -476,6 +477,8 @@ export async function POST(request, { params }) {
     const startTime = selection.startTime;
     const endTime = formatTime(selection.startMinutes + duration);
     const scheduledEnd = new Date(selection.scheduledAt.getTime() + duration * 60 * 1000);
+    // Working hours and time off. Throwing here refunds a Stripe deposit (see the catch below).
+    await assertProfessionalAvailable(professional, selection.scheduledAt, scheduledEnd, settings.timeZone);
     const dayBounds = getZonedDayBounds(selection.date, settings.timeZone);
     if (!dayBounds) {
       throw apiError("Unable to determine the selected business day.", 400);
@@ -523,6 +526,8 @@ export async function POST(request, { params }) {
       if (overlaps) {
         throw apiError("That appointment time has just been booked. Please choose another time.", 409);
       }
+      // Re-checked inside the transaction so time off added a moment ago still counts.
+      await assertProfessionalAvailable(professional, selection.scheduledAt, scheduledEnd, settings.timeZone, transaction);
 
       let customer = await transaction.customer.findFirst({
         where: { vendorId: vendor.id, email },

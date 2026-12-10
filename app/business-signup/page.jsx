@@ -8,7 +8,7 @@ import { ArrowLeft, ArrowRight, Check, CheckCircle2, Globe, Copy, Loader2, MapPi
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { slugifyText } from "@/lib/utils";
+import { toBusinessSlug } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -109,7 +109,7 @@ export default function BusinessSignupPage() {
   }, [searchParams]);
 
   const selectedPlan = useMemo(() => plans.find((p) => p.id === form.planId), [plans, form.planId]);
-  const businessSlugPreview = form.name ? slugifyText(form.name) : "";
+  const businessSlugPreview = form.name ? toBusinessSlug(form.name) : "";
 
   const handleChange = (event) => {
     const { name, value } = event.target;

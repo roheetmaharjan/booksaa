@@ -39,7 +39,7 @@ export async function GET(request, { params }) {
           is: { id: locationId },
         },
       },
-      select: { id: true },
+      select: { id: true, _count: { select: { professionals: true } } },
     });
 
     if (!service) {
@@ -49,10 +49,14 @@ export async function GET(request, { params }) {
       );
     }
 
+    // Once a service has professionals assigned, only they are offered for it. Services nobody has
+    // been assigned to yet keep offering everyone at the location, as before.
+    const assignedOnly = service._count.professionals > 0;
     const professionals = await prisma.professional.findMany({
       where: {
         vendorId: business.id,
         locationId,
+        ...(assignedOnly ? { services: { some: { id: service.id } } } : {}),
       },
       select: {
         id: true,

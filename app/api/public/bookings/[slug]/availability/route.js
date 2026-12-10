@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_VENDOR_SETTINGS, getZonedDateParts, getZonedDayBounds, isBookingWithinWindow, zonedDateTimeToDate } from "@/lib/business-settings";
+import { findTimeOff, getWorkingWindow, loadProfessionalSchedules } from "@/lib/professional-availability";
 
 export async function GET(request, { params }) {
   try {
@@ -186,14 +187,35 @@ export async function GET(request, { params }) {
       });
     }
 
-    // -----------------------------------
-    // 6. Get existing bookings
-    // -----------------------------------
-
     const dayBounds = getZonedDayBounds(date, settings.timeZone);
     if (!dayBounds) {
       return NextResponse.json({ success: false, message: "Unable to determine the selected business day." }, { status: 400 });
     }
+
+    // -----------------------------------
+    // 5b. Professional's working hours and time off
+    // Slots stay inside both the location's hours and the professional's working hours;
+    // slots during time off are shown as unavailable.
+    // -----------------------------------
+
+    let openTime = today.openTime;
+    let closeTime = today.closeTime;
+    let schedule = null;
+    if (professional) {
+      schedule = (await loadProfessionalSchedules([professional.id], { from: dayBounds.start, to: dayBounds.end })).get(professional.id);
+      const workingWindow = getWorkingWindow(schedule, weekday);
+      if (workingWindow === null) {
+        return NextResponse.json({ success: true, data: { date, timeZone: settings.timeZone, professional: { id: professional.id, name: professional.name }, service: { id: service.id, name: service.name, duration: service.duration }, slots: [] } });
+      }
+      if (workingWindow) {
+        openTime = formatLocalTime(Math.max(toMinutes(openTime), workingWindow.start));
+        closeTime = formatLocalTime(Math.min(toMinutes(closeTime), workingWindow.end));
+      }
+    }
+
+    // -----------------------------------
+    // 6. Get existing bookings
+    // -----------------------------------
 
     const bookings = await prisma.bookings.findMany({
       where: {
@@ -221,8 +243,9 @@ export async function GET(request, { params }) {
 
     const slots = generateSlots({
       date,
-      openTime: today.openTime,
-      closeTime: today.closeTime,
+      openTime,
+      closeTime,
+      isBlocked: (start, end) => Boolean(findTimeOff(schedule, start, end)),
       duration: service.duration,
       bookings,
       timeZone: settings.timeZone,
@@ -259,7 +282,12 @@ export async function GET(request, { params }) {
   }
 }
 
-function generateSlots({ date, openTime, closeTime, duration, bookings, timeZone, timeFormat, minAdvanceNoticeMinutes, maxAdvanceBookingDays, interval = 15 }) {
+function toMinutes(time) {
+  const [hour, minute] = time.split(":").map(Number);
+  return hour * 60 + minute;
+}
+
+function generateSlots({ date, openTime, closeTime, duration, bookings, timeZone, timeFormat, minAdvanceNoticeMinutes, maxAdvanceBookingDays, isBlocked = () => false, interval = 15 }) {
   const slots = [];
 
   const [openHour, openMinute] = openTime.split(":").map(Number);
@@ -288,7 +316,7 @@ function generateSlots({ date, openTime, closeTime, duration, bookings, timeZone
 
     slots.push({
       time: formatTime(startMinutes, timeFormat),
-      available: !isBooked && isBookingWithinWindow(start, date, bookingWindow, timeZone, now),
+      available: !isBooked && !isBlocked(start, end) && isBookingWithinWindow(start, date, bookingWindow, timeZone, now),
     });
   }
 

@@ -18,6 +18,26 @@ function getClientIp(request) {
   return request.headers.get("x-real-ip") || request.ip || "unknown";
 }
 
+const PROFESSIONAL_HOME = "/professional";
+
+// APIs a professional session may call. The team APIs check the professional's Team
+// permissions in their handlers (lib/team-access.js); everything else stays owner-only.
+const PROFESSIONAL_API_PREFIXES = [
+  "/api/auth",
+  "/api/professional-portal",
+  "/api/professionals",
+  "/api/businesses/access-levels",
+  "/api/professional-roles",
+];
+
+function isUnderPath(pathname, prefix) {
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
+
+function isProfessionalApiPath(pathname) {
+  return PROFESSIONAL_API_PREFIXES.some((prefix) => isUnderPath(pathname, prefix));
+}
+
 function isPublicPath(pathname) {
   return (
     pathname === "/" ||
@@ -93,7 +113,26 @@ export async function middleware(request) {
     const url = request.nextUrl.clone();
     if (session.role === "ADMIN") url.pathname = "/admin";
     else if (session.role === "CUSTOMER") url.pathname = "/customer";
+    else if (session.role === "PROFESSIONAL") url.pathname = PROFESSIONAL_HOME;
     return NextResponse.redirect(url);
+  }
+
+  // Professionals only reach their portal. Route handlers still check the
+  // professional against the database (lib/professional-session.js).
+  if (session.role === "PROFESSIONAL") {
+    if (pathname.startsWith("/api")) {
+      if (!isProfessionalApiPath(pathname)) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+      return NextResponse.next();
+    }
+    if (!isUnderPath(pathname, PROFESSIONAL_HOME)) {
+      return NextResponse.redirect(new URL(PROFESSIONAL_HOME, request.url));
+    }
+    return NextResponse.next();
+  }
+  if (isUnderPath(pathname, PROFESSIONAL_HOME)) {
+    return NextResponse.redirect(new URL("/auth/login", request.url));
   }
 
   // Role-based protection

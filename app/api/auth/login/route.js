@@ -6,6 +6,7 @@ import {
   getSessionCookieOptions,
 } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { PROFESSIONAL_HOME, PROFESSIONAL_ROLE } from "@/lib/professional-session";
 
 export async function POST(request) {
   try {
@@ -33,7 +34,9 @@ export async function POST(request) {
         ? (vendor?.slug ? `/${vendor.slug}` : "/auth/login")
         : sessionUser.role === "CUSTOMER"
           ? "/customer"
-          : "/auth/login";
+          : sessionUser.role === PROFESSIONAL_ROLE
+            ? PROFESSIONAL_HOME
+            : "/auth/login";
 
     const response = NextResponse.json({ user: sessionUser, redirectTo });
     response.cookies.set(AUTH_COOKIE_NAME, token, getSessionCookieOptions());

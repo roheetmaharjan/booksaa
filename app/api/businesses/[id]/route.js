@@ -4,7 +4,7 @@ import { getSubscriptionState } from "@/lib/subscription-state";
 import { getCurrentSession } from "@/lib/auth";
 import { calculateBusinessSubscription } from "@/lib/subscription-pricing";
 import { createVendorSubscription, getActiveVendorSubscription, getSubscriptionLimits } from "@/lib/subscriptions";
-import { slugifyText } from "@/lib/utils";
+import { toBusinessSlug } from "@/lib/utils";
 
 export async function GET(req, { params }) {
   const { id } = await params;
@@ -42,6 +42,7 @@ export async function GET(req, { params }) {
         professionals: {
           include: {
             role: true,
+            accessLevelRef: { select: { id: true, name: true } },
             location: {
               select: { id: true, name: true, address: true, isDefault: true },
             },
@@ -175,7 +176,7 @@ export async function PUT(req, { params }) {
         throw new Error("Forbidden");
       }
 
-      const nextSlug = slugifyText(name);
+      const nextSlug = toBusinessSlug(name);
       if (!nextSlug) {
         throw new Error("InvalidName");
       }

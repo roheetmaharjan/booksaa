@@ -3,13 +3,13 @@ import { sendInviteEmail } from "@/lib/emails/sendInviteEmail";
 import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
 import { createVendorSubscription } from "@/lib/subscriptions";
-import { slugifyText } from "@/lib/utils";
+import { toBusinessSlug } from "@/lib/utils";
 
 export async function POST(req) {
   const body = await req.json();
   const { firstname, lastname, email, categoryId, planId, name, userId } = body;
   const normalizedEmail = email?.trim().toLowerCase();
-  const slug = slugifyText(name);
+  const slug = toBusinessSlug(name);
 
   if (!firstname || !lastname || !normalizedEmail || !categoryId || !planId || !name) {
     return NextResponse.json({ error: "Missing fields" }, { status: 400 });

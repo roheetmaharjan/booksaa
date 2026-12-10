@@ -9,7 +9,8 @@ import {
   getSessionCookieOptions,
 } from "@/lib/auth";
 import { createVendorSubscription } from "@/lib/subscriptions";
-import { slugifyText } from "@/lib/utils";
+import { toBusinessSlug } from "@/lib/utils";
+import { getSystemAccessLevelId } from "@/lib/access-levels";
 
 function isPresent(value) {
   return value !== undefined && value !== null && String(value).trim() !== "";
@@ -172,7 +173,7 @@ export async function POST(req) {
 
     const now = new Date();
     const hasTrial = Number(plan.trial_period) > 0;
-    const slug = slugifyText(body.name);
+    const slug = toBusinessSlug(body.name);
     const trialEndsAt = hasTrial
       ? new Date(now.getTime() + Number(plan.trial_period) * 24 * 60 * 60 * 1000)
       : null;
@@ -286,6 +287,9 @@ export async function POST(req) {
           }),
         );
 
+      // Built-in access levels for the new business; signup professionals get the Professionals level.
+      const professionalAccessLevelId = await getSystemAccessLevelId(vendor.id, "PROFESSIONAL", tx);
+
       const professionalCreates = professionals
         .filter(
           (professional) =>
@@ -302,6 +306,7 @@ export async function POST(req) {
               phone: String(professional.phone).trim(),
               roleId: professional.roleId,
               status: professional.status || "ACTIVE",
+              accessLevelId: professionalAccessLevelId,
               vendorId: vendor.id,
               locationId: location.id,
             },

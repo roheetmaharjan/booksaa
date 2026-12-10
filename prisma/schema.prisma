@@ -20,11 +20,14 @@ model Users {
   bio                 String?
   status              UserStatus
   joinedAt            DateTime             @default(now())
+  // Set when an invited professional sets their first password; tells "invited" apart from "login turned off".
+  inviteAcceptedAt    DateTime?
   roleId              String
   bookings            Bookings[]
   issuedRefunds       PaymentRefund[]
   role                Role                 @relation(fields: [roleId], references: [id])
   vendors             Vendors?
+  professional        Professional?
   passwordResetTokens PasswordResetToken[]
 }
 
@@ -100,6 +103,7 @@ model Vendors {
   user                  Users                        @relation(fields: [userId], references: [id])
   settings              VendorSettings?
   accessLevels          VendorAccessLevel[]
+  professionalTimeOff   ProfessionalTimeOff[]
 }
 
 model VendorSettings {
@@ -292,6 +296,7 @@ model Service {
   chargeOverrides    ServiceChargeAssignment[]
   taxOverrides       ServiceTaxAssignment[]
   pricingQuotes      BookingPricingQuote[]
+  professionals      Professional[]
   location           Location                  @relation(fields: [locationId], references: [id])
   vendor             Vendors                   @relation(fields: [vendorId], references: [id])
 
@@ -459,21 +464,65 @@ model PaymentRefund {
 }
 
 model Professional {
-  id          String             @id @default(uuid())
-  name        String
-  email       String?            @unique
-  phone       String?
-  vendorId    String
-  createdAt   DateTime           @default(now())
-  updatedAt   DateTime           @updatedAt
-  roleId      String
-  status      ProfessionalStatus @default(INACTIVE)
-  accessLevel AccessLevel        @default(PROFESSIONAL)
-  locationId  String?
-  bookings    Bookings[]
-  location    Location?          @relation(fields: [locationId], references: [id])
-  role        ProfessionalRole   @relation(fields: [roleId], references: [id])
-  vendor      Vendors            @relation(fields: [vendorId], references: [id])
+  id             String                    @id @default(uuid())
+  name           String
+  email          String?                   @unique
+  phone          String?
+  vendorId       String
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @updatedAt
+  roleId         String
+  status         ProfessionalStatus        @default(INACTIVE)
+  // Base tier of the assigned level; kept in sync with accessLevelRef.level.
+  accessLevel    AccessLevel               @default(PROFESSIONAL)
+  accessLevelId  String?
+  locationId     String?
+  // Login account. Null means the professional has no login.
+  userId         String?                   @unique
+  bookings       Bookings[]
+  services       Service[]
+  workingHours   ProfessionalWorkingHour[]
+  timeOff        ProfessionalTimeOff[]
+  accessLevelRef VendorAccessLevel?        @relation(fields: [accessLevelId], references: [id], onDelete: Restrict)
+  location       Location?                 @relation(fields: [locationId], references: [id])
+  role           ProfessionalRole          @relation(fields: [roleId], references: [id])
+  user           Users?                    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  vendor         Vendors                   @relation(fields: [vendorId], references: [id])
+
+  @@index([accessLevelId])
+}
+
+model ProfessionalWorkingHour {
+  id             String       @id @default(cuid())
+  professionalId String
+  // "Monday" ... "Sunday", the same keys BusinessHour uses.
+  day            String
+  isWorking      Boolean      @default(false)
+  // "HH:mm" in the business time zone.
+  startTime      String?
+  endTime        String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  professional   Professional @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+
+  @@unique([professionalId, day])
+}
+
+model ProfessionalTimeOff {
+  id             String       @id @default(cuid())
+  professionalId String
+  vendorId       String
+  startsAt       DateTime
+  endsAt         DateTime
+  allDay         Boolean      @default(false)
+  reason         String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  professional   Professional @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  vendor         Vendors      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([professionalId, startsAt])
+  @@index([vendorId])
 }
 
 model Customer {
@@ -691,15 +740,22 @@ model SubscriptionPaymentHistory {
 }
 
 model VendorAccessLevel {
-  id          String      @id @default(cuid())
-  vendorId    String
-  level       AccessLevel
-  permissions Json
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
-  vendor      Vendors     @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  id            String         @id @default(cuid())
+  vendorId      String
+  name          String
+  description   String?
+  // Built-in levels (Owner, Manager, Admin, Professionals) can't be renamed or deleted.
+  isSystem      Boolean        @default(false)
+  // Base tier: where a level's default permissions come from.
+  level         AccessLevel
+  permissions   Json
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  vendor        Vendors        @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  professionals Professional[]
 
-  @@unique([vendorId, level])
+  @@unique([vendorId, name])
+  @@index([vendorId, level])
 }
 
 enum AccessLevel {
