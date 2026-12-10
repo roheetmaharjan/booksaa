@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {} from "lucide-react";
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, Globe, Copy, Loader2, MapPin } from "lucide-react";
 import { toast } from "sonner";
@@ -55,7 +55,6 @@ function money(value) {
 }
 
 export default function BusinessSignupPage() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const [form, setForm] = useState(initialForm);
   const [subscriptionCounts, setSubscriptionCounts] = useState({
@@ -74,6 +73,10 @@ export default function BusinessSignupPage() {
   const [emailChecking, setEmailChecking] = useState(false);
   const [step, setStep] = useState(1);
   const [copied, setCopied] = useState(false);
+  const [signupComplete, setSignupComplete] = useState(false);
+  const [signupEmail, setSignupEmail] = useState("");
+  const [activationEmailSent, setActivationEmailSent] = useState(true);
+  const [resendingActivation, setResendingActivation] = useState(false);
 
   useEffect(() => {
     async function loadOptions() {
@@ -244,17 +247,39 @@ export default function BusinessSignupPage() {
         body: JSON.stringify(payload),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Unable to create business account.");
+      if (!res.ok && !data.accountCreated) throw new Error(data.error || "Unable to create business account.");
 
-      toast.success("Your trial is active. Welcome to Booksaa.");
-      const vendorSlug = data.vendor?.slug;
-      const redirectUrl = vendorSlug ? (formsAddonEnabled ? `/${vendorSlug}/forms` : `/${vendorSlug}?setup=step4`) : "/auth/login";
-
-      await router.push(redirectUrl);
-      if (typeof window !== "undefined") window.location.href = redirectUrl;
+      setSignupEmail(data.email || payload.email);
+      setActivationEmailSent(Boolean(data.emailSent));
+      setSignupComplete(true);
+      if (data.emailSent) {
+        toast.success("Activation link sent. Your business is pending email verification.");
+      } else {
+        toast.error(data.error || "Your business was created, but the activation email could not be sent.");
+      }
     } catch (error) {
       toast.error(error.message);
     } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const resendActivationLink = async () => {
+    try {
+      setResendingActivation(true);
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/auth/business-activation/resend`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: signupEmail }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Unable to resend the activation email.");
+      setActivationEmailSent(true);
+      toast.success("Activation link sent.");
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      setResendingActivation(false);
     }
   };
 
@@ -288,6 +313,23 @@ export default function BusinessSignupPage() {
         <section className="min-h-[calc(100vh-200px)] w-full flex-1">
           <Card className="rounded-none h-full shadow-none">
             <CardContent className="p-0 h-full">
+              {signupComplete ? (
+                <div className="flex min-h-[calc(100vh-200px)] items-center justify-center px-5 py-10 sm:px-8">
+                  <div className="max-w-lg text-center">
+                    <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600" />
+                    <h2 className="mt-4 text-2xl font-bold text-slate-900">Check your email to activate your business</h2>
+                    <p className="mt-3 text-slate-600">
+                      {activationEmailSent ? "We sent an activation link to" : "Your business is pending activation. We couldn't send an activation link to"}{" "}
+                      <strong>{signupEmail}</strong>. Your account will remain pending until you activate it.
+                    </p>
+                    <p className="mt-2 text-sm text-slate-500">The link expires in 24 hours. Check your spam folder if it isn't in your inbox.</p>
+                    <Button className="mt-6" type="button" onClick={resendActivationLink} disabled={resendingActivation}>
+                      {resendingActivation && <Loader2 className="h-4 w-4 animate-spin" />}
+                      Resend activation link
+                    </Button>
+                  </div>
+                </div>
+              ) : (
               <form onSubmit={handleSubmit} className="px-5 py-6 sm:px-8 h-full">
                 {loading ? (
                   <div className="flex h-80 items-center justify-center">
@@ -451,6 +493,7 @@ export default function BusinessSignupPage() {
                   </div>
                 )}
               </form>
+              )}
             </CardContent>
           </Card>
         </section>

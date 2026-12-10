@@ -23,6 +23,7 @@ model Users {
   // Set when an invited professional sets their first password; tells "invited" apart from "login turned off".
   inviteAcceptedAt    DateTime?
   roleId              String
+  businessActivationToken BusinessActivationToken?
   bookings            Bookings[]
   issuedRefunds       PaymentRefund[]
   role                Role                 @relation(fields: [roleId], references: [id])
@@ -40,6 +41,18 @@ model PasswordResetToken {
   user      Users    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+model BusinessActivationToken {
+  id        String    @id @default(uuid())
+  userId    String    @unique
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      Users     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
 }
 
 model DemoRequest {

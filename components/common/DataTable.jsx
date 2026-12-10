@@ -79,6 +79,7 @@ const STATUS_STYLES = {
   TRIAL_ACTIVE: { label: "Trial Active", className: "border-blue-200 bg-blue-50 text-blue-700" },
   TRIAL_EXPIRING: { label: "Trial Expiring", className: "border-amber-200 bg-amber-50 text-amber-700" },
   TRIAL_EXPIRED: { label: "Trial Expired", className: "border-red-200 bg-red-50 text-red-700" },
+  PENDING: { label: "Pending Activation", className: "border-amber-200 bg-amber-50 text-amber-700" },
   INACTIVE: { label: "Inactive", className: "border-slate-200 bg-slate-100 text-slate-600" },
 };
 

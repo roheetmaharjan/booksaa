@@ -2,15 +2,13 @@ import bcrypt from "bcrypt";
 import { randomUUID } from "crypto";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { sendWelcomeEmail } from "@/lib/emails/sendWelcomeEmail";
-import {
-  AUTH_COOKIE_NAME,
-  createSessionToken,
-  getSessionCookieOptions,
-} from "@/lib/auth";
+import { sendBusinessActivationEmail } from "@/lib/emails/sendBusinessActivationEmail";
 import { createVendorSubscription } from "@/lib/subscriptions";
 import { toBusinessSlug } from "@/lib/utils";
 import { getSystemAccessLevelId } from "@/lib/access-levels";
+import { createPasswordResetToken } from "@/utils/passwordReset";
+
+const ACTIVATION_TOKEN_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
 function isPresent(value) {
   return value !== undefined && value !== null && String(value).trim() !== "";
@@ -172,11 +170,8 @@ export async function POST(req) {
     }
 
     const now = new Date();
-    const hasTrial = Number(plan.trial_period) > 0;
     const slug = toBusinessSlug(body.name);
-    const trialEndsAt = hasTrial
-      ? new Date(now.getTime() + Number(plan.trial_period) * 24 * 60 * 60 * 1000)
-      : null;
+    const { token, tokenHash } = createPasswordResetToken();
     const password = await bcrypt.hash(body.password, 10);
     const setup = body.setup || {};
     const services = Array.isArray(setup.services) ? setup.services : [];
@@ -204,7 +199,7 @@ export async function POST(req) {
           phone: body.phone || null,
           password,
           roleId: role.id,
-          status: "ACTIVE",
+          status: "INACTIVE",
         },
         include: { role: true },
       });
@@ -216,18 +211,25 @@ export async function POST(req) {
           categoryId: body.categoryId,
           planId: body.planId,
           joinedAt: now,
-          trialEndsAt,
+          trialEndsAt: null,
           userId: user.id,
-          status: hasTrial ? "TRIAL_ACTIVE" : "ACTIVE",
+          status: "PENDING",
         },
       });
 
       const subscription = await createVendorSubscription(tx, {
         vendorId: vendor.id,
         plan,
-        status: hasTrial ? "TRIAL_ACTIVE" : "ACTIVE",
+        status: "PENDING",
         locationCount: subscriptionLocationLimit,
         professionalCount: subscriptionProfessionalLimit,
+      });
+      await tx.businessActivationToken.create({
+        data: {
+          userId: user.id,
+          tokenHash,
+          expiresAt: new Date(now.getTime() + ACTIVATION_TOKEN_LIFETIME_MS),
+        },
       });
       const vendorAddOn = selectedFormsAddOn && !selectedFormsAddOn.isFree
         ? await tx.vendorAddOn.create({
@@ -351,43 +353,36 @@ export async function POST(req) {
     }
 
     try {
-      await sendWelcomeEmail(
-        result.user.email,
-        `${result.user.firstname} ${result.user.lastname}`.trim(),
-      );
+      await sendBusinessActivationEmail({
+        email: result.user.email,
+        name: `${result.user.firstname} ${result.user.lastname}`.trim(),
+        token,
+      });
     } catch (emailError) {
-      console.error("Welcome email failed:", emailError);
+      console.error("Business activation email failed:", emailError);
+      return NextResponse.json(
+        {
+          accountCreated: true,
+          email: result.user.email,
+          emailSent: false,
+          error: "Your business was created, but we couldn't send the activation email. Please resend the link.",
+        },
+        { status: 502 },
+      );
     }
 
-    const sessionUser = {
-      id: result.user.id,
-      name: result.user.firstname,
-      email: result.user.email,
-      role: result.user.role.name,
-    };
-    const token = await createSessionToken(sessionUser);
-    const response = NextResponse.json({
+    return NextResponse.json({
       success: true,
-      user: sessionUser,
-      vendor: {
-        id: result.vendor.id,
-        name: result.vendor.name,
-        status: result.vendor.status,
-        trialEndsAt: result.vendor.trialEndsAt,
-        subscriptionId: result.subscription.id,
-        subscriptionProfessionalLimit,
-        subscriptionLocationLimit,
-        formsAddonEnabled: result.formsAddonSelected,
-      },
+      accountCreated: true,
+      email: result.user.email,
+      emailSent: true,
+      status: "PENDING",
       trial: {
-        active: hasTrial,
+        active: false,
         days: Number(plan.trial_period) || 0,
-        endsAt: trialEndsAt,
+        endsAt: null,
       },
     });
-
-    response.cookies.set(AUTH_COOKIE_NAME, token, getSessionCookieOptions());
-    return response;
   } catch (error) {
     console.error("Business signup failed:", error);
     return NextResponse.json(
