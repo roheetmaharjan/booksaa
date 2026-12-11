@@ -73,6 +73,7 @@ async function confirmEsewaPayment(slug, encodedResponse, requestedTransactionUu
     select: {
       id: true,
       name: true,
+      image: true,
       esewaProductCode: true,
       esewaSecretKey: true,
       settings: {
@@ -240,6 +241,7 @@ async function confirmEsewaPayment(slug, encodedResponse, requestedTransactionUu
         remainingBalance: confirmedBooking.remainingBalance,
         currencyCode: settings.currencyCode,
         pricingBreakdown: getSavedPriceBreakdown(confirmedBooking),
+        vendor,
       });
       emailSent = true;
     } catch (error) {
@@ -278,6 +280,7 @@ export async function POST(request, { params }) {
         id: true,
         userId: true,
         name: true,
+        image: true,
         stripeSecretKey: true,
         settings: {
           select: {
@@ -410,6 +413,7 @@ export async function POST(request, { params }) {
               remainingBalance: existingPaymentBooking.remainingBalance,
               currencyCode: existingPaymentBooking.pricingCurrencyCode || settings.currencyCode,
               pricingBreakdown: getSavedPriceBreakdown(existingPaymentBooking),
+              vendor,
             });
             emailSent = true;
           } catch (error) {
@@ -626,6 +630,7 @@ export async function POST(request, { params }) {
           taxSnapshots: pricingLine.taxSnapshots,
           totalAmount: paymentAmount,
         },
+        vendor,
       });
     } catch (error) {
       emailSent = false;

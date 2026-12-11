@@ -27,6 +27,9 @@ export async function GET(request) {
         name: true,
         slug: true,
         image: true,
+        description: true,
+        phone: true,
+        isComplete: true,
         autoRenewEnabled: true,
         lastPaymentAttemptAt: true,
         defaultLocationId: true,
@@ -94,6 +97,20 @@ export async function GET(request) {
           },
           select: {
             id: true,
+          },
+        },
+        businessHours: {
+          select: {
+            isOpen: true,
+            openTime: true,
+            closeTime: true,
+          },
+        },
+        settings: {
+          select: {
+            cashPaymentsEnabled: true,
+            onlinePaymentsEnabled: true,
+            payAtBusinessEnabled: true,
           },
         },
         services:{
@@ -175,12 +192,43 @@ export async function GET(request) {
       vendor.locations[0] ||
       null;
 
+    const setupSteps = [
+      { id: "account", completed: Boolean(vendor.user?.email) },
+      { id: "services", completed: vendor.services.length > 0 },
+      {
+        id: "profile",
+        completed: Boolean(vendor.name?.trim() && vendor.description?.trim() && vendor.phone?.trim() && vendor.image),
+      },
+      { id: "professionals", completed: vendor.professionals.length > 0 },
+      {
+        id: "availability",
+        completed: vendor.businessHours.some((hour) => hour.isOpen && hour.openTime && hour.closeTime),
+      },
+      {
+        id: "payments",
+        completed: Boolean(
+          vendor.settings &&
+          (vendor.settings.cashPaymentsEnabled || vendor.settings.onlinePaymentsEnabled || vendor.settings.payAtBusinessEnabled),
+        ),
+      },
+    ];
+    const completedSetupSteps = setupSteps.filter((step) => step.completed).length;
+    const isComplete = completedSetupSteps === setupSteps.length;
+
+    if (vendor.isComplete !== isComplete) {
+      await prisma.vendors.update({
+        where: { id: vendor.id },
+        data: { isComplete },
+      });
+    }
+
     return NextResponse.json({
       vendorId: vendor.id,
 
       vendor: {
         id: vendor.id,
         name: vendor.name,
+        isComplete,
         slug: vendor.slug,
         image: vendor.image,
         addOns: vendor.addOns.map((item) => ({
@@ -201,6 +249,12 @@ export async function GET(request) {
 
         owner: vendor.user,
         serviceCount: vendor?.services?.length ?? 0,
+        setupProgress: {
+          completed: completedSetupSteps,
+          total: setupSteps.length,
+          percentage: Math.round((completedSetupSteps / setupSteps.length) * 100),
+          steps: setupSteps,
+        },
 
         plan: {
           id: vendor.plan.id,

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { BriefcaseBusiness, CalendarClock, Clock3, MapPin, Plus, Sparkles, Users } from "lucide-react";
+import { BriefcaseBusiness, CalendarClock, Check, CheckCircle2, ChevronRight, Clock3, CreditCard, MapPin, Sparkles, Store, Users } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardMetric, SetupCard } from "@/components/components_vendor/VendorDashboardCards";
 import { Button } from "@/components/ui/button";
@@ -149,6 +149,30 @@ export default function VendorPage() {
     router.replace(businessBasePath);
   };
 
+  const openSetupStep = (stepId) => {
+    if (stepId === "availability") {
+      setOpenBusinessHours(true);
+      return;
+    }
+
+    const destinations = {
+      services: `${businessBasePath}/services`,
+      profile: `${businessBasePath}/settings?tab=business-profile`,
+      professionals: `${businessBasePath}/professionals`,
+      payments: `${businessBasePath}/settings?tab=tax-charges`,
+    };
+    if (destinations[stepId]) router.push(destinations[stepId]);
+  };
+
+  const setupStepDetails = [
+    { id: "account", title: "Create your account", description: "Your account is ready.", icon: CheckCircle2 },
+    { id: "services", title: "Add your services", description: "Set up at least one service and its pricing.", icon: Sparkles },
+    { id: "profile", title: "Complete business profile", description: "Add your business description, contact details and branding.", icon: Store },
+    { id: "professionals", title: "Add professionals", description: "Add at least one active professional to your team.", icon: Users },
+    { id: "availability", title: "Set availability", description: "Configure business hours for customer bookings.", icon: Clock3 },
+    { id: "payments", title: "Configure payments & taxes", description: "Choose your payment methods and set taxes or charges if applicable.", icon: CreditCard },
+  ];
+
   return (
     <div className="page-content">
       <div className="page-header">
@@ -182,6 +206,70 @@ export default function VendorPage() {
                 <DashboardMetric icon={MapPin} label="Locations" value={`${activeLocationCount}/${locationLimit}`} tone="amber" />
                 <DashboardMetric icon={CalendarClock} label={subscription?.subscriptionStatus === "TRIAL_ACTIVE" ? "Trial ends" : "Expires"} value={formattedExpiryDate} detail={vendor?.subscriptionStatus ?? subscription?.subscriptionStatus ?? "—"} />
               </section>
+
+              {vendor.isComplete ? (
+                <p className="mt-6 flex items-center gap-2 text-sm font-medium text-emerald-700" role="status">
+                  <CheckCircle2 className="size-5" />
+                  <span><strong>100%</strong> — Business profile setup complete.</span>
+                </p>
+              ) : (
+                <section className="mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" aria-labelledby="setup-progress-title">
+                  <div className="p-5 sm:p-6">
+                    <h2 id="setup-progress-title" className="text-xl font-semibold text-slate-950">Welcome to Booksaa!</h2>
+                    <p className="mt-1 text-sm text-slate-600">Complete these steps to start accepting bookings.</p>
+                    <div className="mt-5 flex items-center justify-between gap-3">
+                      <p className="text-sm font-semibold text-slate-800">Setup progress</p>
+                      <p className="text-sm text-slate-600">
+                        {vendor.setupProgress?.completed ?? 0} of {vendor.setupProgress?.total ?? setupStepDetails.length} completed
+                        <span className="ml-2 font-semibold text-slate-800">{vendor.setupProgress?.percentage ?? 0}%</span>
+                      </p>
+                    </div>
+                    <div
+                      className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200"
+                      role="progressbar"
+                      aria-label="Business setup progress"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={vendor.setupProgress?.percentage ?? 0}
+                    >
+                      <div
+                        className="h-full rounded-full bg-emerald-600 transition-all"
+                        style={{ width: `${vendor.setupProgress?.percentage ?? 0}%` }}
+                      />
+                    </div>
+                  </div>
+                  <div className="border-t border-slate-100 px-5 sm:px-6">
+                    {(vendor.setupProgress?.steps ?? []).map((step) => {
+                      const details = setupStepDetails.find((item) => item.id === step.id);
+                      if (!details) return null;
+                      const Icon = details.icon;
+
+                      return (
+                        <button
+                          key={step.id}
+                          type="button"
+                          disabled={step.id === "account"}
+                          onClick={() => openSetupStep(step.id)}
+                          className="flex w-full items-center gap-3 border-b border-slate-100 py-4 text-left transition-colors hover:bg-slate-50 last:border-b-0 disabled:cursor-default disabled:hover:bg-transparent"
+                        >
+                          <span className={`flex size-9 shrink-0 items-center justify-center rounded-full ${step.completed ? "bg-emerald-50 text-emerald-700" : "text-slate-500"}`}>
+                            {step.completed ? <Check className="size-4" /> : <Icon className="size-4" />}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-semibold text-slate-900">{details.title}</span>
+                            <span className="mt-0.5 block text-xs text-slate-600">{details.description}</span>
+                          </span>
+                          {step.completed ? (
+                            <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">Done</span>
+                          ) : (
+                            <ChevronRight className="size-4 shrink-0 text-slate-500" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
             </>
           ) : (
             <div className="rounded-lg border border-slate-200 bg-white p-8 text-slate-600 shadow-sm">No vendor data is available. Please sign in again or contact support.</div>

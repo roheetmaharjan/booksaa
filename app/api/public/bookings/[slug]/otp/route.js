@@ -18,7 +18,7 @@ export async function POST(request, { params }) {
 
     const business = await prisma.vendors.findFirst({
       where: { slug },
-      select: { name: true },
+      select: { id: true, name: true, image: true },
     });
     if (!business) {
       return NextResponse.json({ success: false, message: "Business not found." }, { status: 404 });
@@ -37,7 +37,7 @@ export async function POST(request, { params }) {
     const challengeToken = createOtpChallenge(email, code);
 
     if (emailConfigured) {
-      await sendGuestBookingOtpEmail({ email, code, businessName: business.name });
+      await sendGuestBookingOtpEmail({ email, code, businessName: business.name, vendor: business });
       return NextResponse.json({ success: true, challengeToken, mode: "email" });
     }
 

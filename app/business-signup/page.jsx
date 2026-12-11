@@ -11,6 +11,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { toBusinessSlug } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PhoneNumberInput } from "@/components/common/PhoneNumber";
 
@@ -32,6 +33,7 @@ const steps = [
   { title: "Account", subtitle: "User credential" },
   { title: "Business", subtitle: "Business Name & Addesss" },
   { title: "Location", icon: MapPin },
+  { title: "Service", subtitle: "First bookable service" },
 ];
 
 const daysOfWeek = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -181,6 +183,16 @@ export default function BusinessSignupPage() {
       if (!lf.offerAtBusiness && !lf.offerAtClient) nextErrors.locationOption = "Select where you offer services.";
     }
 
+    if (targetStep === 4) {
+      if (!setup.service.name.trim()) nextErrors.serviceName = "Service name is required.";
+      if (setup.service.price === "" || !Number.isFinite(Number(setup.service.price)) || Number(setup.service.price) < 0) {
+        nextErrors.servicePrice = "Enter a valid service price.";
+      }
+      if (!Number.isInteger(Number(setup.service.duration)) || Number(setup.service.duration) < 1) {
+        nextErrors.serviceDuration = "Duration must be at least one minute.";
+      }
+    }
+
     setErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
   };
@@ -188,7 +200,7 @@ export default function BusinessSignupPage() {
   const nextStep = async () => {
     if (!validateStep(step)) return;
     if (step === 1 && !(await checkEmailAvailability())) return;
-    setStep((s) => Math.min(s + 1, 3));
+    setStep((s) => Math.min(s + 1, 4));
   };
 
   const previousStep = () => {
@@ -199,14 +211,13 @@ export default function BusinessSignupPage() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (!validateStep(1) || !validateStep(2) || !validateStep(3)) return;
+    if (!validateStep(1) || !validateStep(2) || !validateStep(3) || !validateStep(4)) return;
     if (!(await checkEmailAvailability())) {
       setStep(1);
       return;
     }
 
     const lf = locationData.locationForm;
-    const serviceEntered = setup.service.name || setup.service.price || setup.service.duration;
     const professionalEntered = setup.professional.name || setup.professional.email || setup.professional.phone || setup.professional.roleId;
 
     const payload = {
@@ -233,7 +244,13 @@ export default function BusinessSignupPage() {
       subscriptionProfessionalLimit: subscriptionCounts.professionals,
       subscriptionLocationLimit: subscriptionCounts.locations,
       setup: {
-        services: serviceEntered ? [setup.service] : [],
+        services: [{
+          ...setup.service,
+          name: setup.service.name.trim(),
+          description: setup.service.description.trim(),
+          price: Number(setup.service.price),
+          duration: Number(setup.service.duration),
+        }],
         professionals: professionalEntered ? [setup.professional] : [],
         businessHours: setup.businessHours.filter((h) => h.isOpen),
       },
@@ -471,13 +488,73 @@ export default function BusinessSignupPage() {
                         </div>
                       )}
 
+                      {/* Step 4 */}
+                      {step === 4 && (
+                        <div className="space-y-5">
+                          <div>
+                            <h2 className="text-2xl font-bold">Add your first service</h2>
+                            <p className="mt-1 text-sm text-slate-500">Add the service customers can book. You can add more services later.</p>
+                          </div>
+                          <Field label="Service name" id="serviceName" error={errors.serviceName}>
+                            <Input
+                              id="serviceName"
+                              value={setup.service.name}
+                              onChange={(event) => {
+                                setSetup((current) => ({ ...current, service: { ...current.service, name: event.target.value } }));
+                                setErrors((current) => ({ ...current, serviceName: "" }));
+                              }}
+                              required
+                            />
+                          </Field>
+                          <Field label="Description" id="serviceDescription" error={errors.serviceDescription}>
+                            <Textarea
+                              id="serviceDescription"
+                              value={setup.service.description}
+                              onChange={(event) => setSetup((current) => ({ ...current, service: { ...current.service, description: event.target.value } }))}
+                              className="min-h-24"
+                              placeholder="Describe what this service includes (optional)"
+                            />
+                          </Field>
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <Field label="Price" id="servicePrice" error={errors.servicePrice}>
+                              <Input
+                                id="servicePrice"
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                value={setup.service.price}
+                                onChange={(event) => {
+                                  setSetup((current) => ({ ...current, service: { ...current.service, price: event.target.value } }));
+                                  setErrors((current) => ({ ...current, servicePrice: "" }));
+                                }}
+                                required
+                              />
+                            </Field>
+                            <Field label="Duration (minutes)" id="serviceDuration" error={errors.serviceDuration}>
+                              <Input
+                                id="serviceDuration"
+                                type="number"
+                                min="1"
+                                step="1"
+                                value={setup.service.duration}
+                                onChange={(event) => {
+                                  setSetup((current) => ({ ...current, service: { ...current.service, duration: event.target.value } }));
+                                  setErrors((current) => ({ ...current, serviceDuration: "" }));
+                                }}
+                                required
+                              />
+                            </Field>
+                          </div>
+                        </div>
+                      )}
+
                       {/* Navigation */}
                       <div className="mt-auto flex flex-row gap-3 w-full justify-between">
                         <Button type="button" variant="outline" onClick={previousStep} disabled={step === 1 || submitting}>
                           <ArrowLeft className="h-4 w-4" />
                           Previous
                         </Button>
-                        {step < 3 ? (
+                        {step < 4 ? (
                           <Button type="button" onClick={nextStep}>
                             Continue
                             <ArrowRight className="h-4 w-4" />

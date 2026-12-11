@@ -553,9 +553,10 @@ export async function POST(req) {
         paymentLink,
         totalDepositRequired > 0 ? totalDepositRequired : totalAmount,
         vendorSettings.currencyCode,
+        vendor,
       );
     } else if (!existingBooking && targetBookingStatus === "CONFIRMED" && customerEmail && vendorSettings.notifyBookingConfirmation) {
-      await sendBookingConfirmationEmail(customerEmail, customerName, bookingDetailsForEmail, vendorSettings.currencyCode);
+      await sendBookingConfirmationEmail(customerEmail, customerName, bookingDetailsForEmail, vendorSettings.currencyCode, vendor);
     }
 
     return Response.json({

@@ -175,6 +175,21 @@ export async function POST(req) {
     const password = await bcrypt.hash(body.password, 10);
     const setup = body.setup || {};
     const services = Array.isArray(setup.services) ? setup.services : [];
+    if (
+      services.length !== 1 ||
+      !isPresent(services[0]?.name) ||
+      !isPresent(services[0]?.price) ||
+      !Number.isFinite(Number(services[0].price)) ||
+      Number(services[0].price) < 0 ||
+      !Number.isInteger(Number(services[0]?.duration)) ||
+      Number(services[0].duration) < 1
+    ) {
+      return NextResponse.json(
+        { error: "Add a service name, a valid price, and a duration of at least one minute." },
+        { status: 400 },
+      );
+    }
+
     const professionals = Array.isArray(setup.professionals)
       ? setup.professionals
       : [];
