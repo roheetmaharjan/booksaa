@@ -5,11 +5,28 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import AddPlans from "@/components/modals/AddPlan";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FileText, Plus } from "lucide-react";
+import {
+  PageHeader,
+  TableCard,
+  TableEmptyRow,
+  TableLoadingRows,
+  tableHeadRowClass,
+  tableHeadClass,
+  tableCellClass,
+} from "@/components/components_admin/AdminUI";
+
+function FieldLabel({ children }) {
+  return <span className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{children}</span>;
+}
 
 export default function Plan() {
   const [plans, setPlans] = useState([]);
   const [openAdd, setAdd] = useState(false);
   const [savingPlanId, setSavingPlanId] = useState("");
+  const [loading, setLoading] = useState(true);
   const fetchPlans = () => {
     fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/plans`)
       .then((res) => res.json())
@@ -25,7 +42,8 @@ export default function Plan() {
           }))
         )
       )
-      .catch((error) => console.error("Failed to fetch plans:", error));
+      .catch((error) => console.error("Failed to fetch plans:", error))
+      .finally(() => setLoading(false));
   };
 
   useEffect(() => {
@@ -67,126 +85,130 @@ export default function Plan() {
 
   return (
     <SettingsLayout>
-      <div className="flex flex-row justify-between w-full">
-        <h4 className="page-title">Plans</h4>
-        <Button className="ml-auto" onClick={() => setAdd(true)}>
-          Add Plan
-        </Button>
-        <AddPlans open={openAdd} setAdd={setAdd} />
-      </div>
-      <div className="table-responsive">
-        <table className="w-full boo-table mt-3 border">
-          <thead>
-            <tr>
-              <th className="text-sm w-16">S.N</th>
-              <th className="text-left w-1/4 text-sm">Name</th>
-              <th className="text-left w-40 text-sm">Price</th>
-              <th className="text-left w-40 text-sm">Billing Cycle</th>
-              <th className="text-left w-40 text-sm">Trial Period</th>
-              <th className="text-left w-40 text-sm">Duration</th>
-              <th className="text-left w-1/6 text-sm">Enrolled Vendors</th>
-              <th className="text-left w-40 text-sm">Included</th>
-              <th className="text-left w-48 text-sm">Add-on Pricing</th>
-              <th className="text-left w-24 text-sm">Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {plans.length === 0 ? (
-              <tr>
-                <td colSpan="10" align="center" className="p-2">
-                  No any plan found
-                </td>
-              </tr>
+      <PageHeader
+        title="Plans"
+        description="Subscription plans, included limits and add-on pricing. Edit a row and press Save."
+        actions={
+          <Button onClick={() => setAdd(true)}>
+            <Plus />
+            Add Plan
+          </Button>
+        }
+      />
+      <AddPlans open={openAdd} setAdd={setAdd} />
+
+      <TableCard>
+        <Table>
+          <TableHeader>
+            <TableRow className={tableHeadRowClass}>
+              <TableHead className={`${tableHeadClass} w-14`}>#</TableHead>
+              <TableHead className={tableHeadClass}>Name</TableHead>
+              <TableHead className={tableHeadClass}>Price</TableHead>
+              <TableHead className={tableHeadClass}>Billing Cycle</TableHead>
+              <TableHead className={tableHeadClass}>Trial Period</TableHead>
+              <TableHead className={tableHeadClass}>Duration</TableHead>
+              <TableHead className={tableHeadClass}>Vendors</TableHead>
+              <TableHead className={tableHeadClass}>Included</TableHead>
+              <TableHead className={tableHeadClass}>Add-on Pricing</TableHead>
+              <TableHead className={`${tableHeadClass} text-right`}>Action</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {loading ? (
+              <TableLoadingRows columns={10} rows={3} />
+            ) : plans.length === 0 ? (
+              <TableEmptyRow columns={10} icon={FileText} title="No plans yet" description="Add a plan to get started." />
             ) : (
               plans.map((plan, idx) => (
-                <tr key={plan.id} className="border-b">
-                  <td className="p-2 text-base text-center">{idx + 1}</td>
-                  <td className="p-2 text-base">
-                    <h4 className="font-bold">{plan.name}</h4>
-                  </td>
-                  <td className="p-2">
+                <TableRow key={plan.id} className="align-top">
+                  <TableCell className={`${tableCellClass} pt-5 text-muted-foreground`}>{idx + 1}</TableCell>
+                  <TableCell className={`${tableCellClass} pt-5`}>
+                    <span className="whitespace-nowrap font-medium text-foreground">{plan.name}</span>
+                  </TableCell>
+                  <TableCell className={tableCellClass}>
+                    <FieldLabel>Price</FieldLabel>
                     <Input
                       type="number"
                       min={0}
                       step="0.01"
                       value={plan.price ?? 0}
-                      onChange={(event) =>
-                        updatePlanField(plan.id, "price", event.target.value)
-                      }
-                      className="w-28"
+                      onChange={(event) => updatePlanField(plan.id, "price", event.target.value)}
+                      className="h-9 w-28"
                     />
-                  </td>
-                  <td>
-                    {plan.billing_cycle}
-                  </td>
-                  <td>{plan.trial_period}</td>
-                  <td>{plan.duration}</td>
-                  <td>{plan._count?.vendors || 0}</td>
-                  <td className="p-2">
+                  </TableCell>
+                  <TableCell className={`${tableCellClass} pt-5 capitalize`}>{plan.billing_cycle}</TableCell>
+                  <TableCell className={`${tableCellClass} pt-5`}>{plan.trial_period}</TableCell>
+                  <TableCell className={`${tableCellClass} pt-5`}>{plan.duration}</TableCell>
+                  <TableCell className={`${tableCellClass} pt-5`}>
+                    <Badge variant="secondary" className="font-medium shadow-none">
+                      {plan._count?.vendors || 0}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className={tableCellClass}>
                     <div className="flex gap-2">
-                      <Input
-                        type="number"
-                        min={1}
-                        value={plan.professional ?? 1}
-                        onChange={(event) =>
-                          updatePlanField(plan.id, "professional", event.target.value)
-                        }
-                        className="w-20"
-                        aria-label="Included professionals"
-                      />
-                      <Input
-                        type="number"
-                        min={1}
-                        value={plan.location ?? 1}
-                        onChange={(event) =>
-                          updatePlanField(plan.id, "location", event.target.value)
-                        }
-                        className="w-20"
-                        aria-label="Included locations"
-                      />
+                      <div>
+                        <FieldLabel>Pros</FieldLabel>
+                        <Input
+                          type="number"
+                          min={1}
+                          value={plan.professional ?? 1}
+                          onChange={(event) => updatePlanField(plan.id, "professional", event.target.value)}
+                          className="h-9 w-20"
+                          aria-label="Included professionals"
+                        />
+                      </div>
+                      <div>
+                        <FieldLabel>Locations</FieldLabel>
+                        <Input
+                          type="number"
+                          min={1}
+                          value={plan.location ?? 1}
+                          onChange={(event) => updatePlanField(plan.id, "location", event.target.value)}
+                          className="h-9 w-20"
+                          aria-label="Included locations"
+                        />
+                      </div>
                     </div>
-                  </td>
-                  <td className="p-2">
+                  </TableCell>
+                  <TableCell className={tableCellClass}>
                     <div className="flex gap-2">
-                      <Input
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        value={plan.extraProfessionalPrice ?? 0}
-                        onChange={(event) =>
-                          updatePlanField(plan.id, "extraProfessionalPrice", event.target.value)
-                        }
-                        className="w-24"
-                        aria-label="Extra professional price"
-                      />
-                      <Input
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        value={plan.extraLocationPrice ?? 0}
-                        onChange={(event) =>
-                          updatePlanField(plan.id, "extraLocationPrice", event.target.value)
-                        }
-                        className="w-24"
-                        aria-label="Extra location price"
-                      />
+                      <div>
+                        <FieldLabel>Per pro</FieldLabel>
+                        <Input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={plan.extraProfessionalPrice ?? 0}
+                          onChange={(event) => updatePlanField(plan.id, "extraProfessionalPrice", event.target.value)}
+                          className="h-9 w-24"
+                          aria-label="Extra professional price"
+                        />
+                      </div>
+                      <div>
+                        <FieldLabel>Per location</FieldLabel>
+                        <Input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={plan.extraLocationPrice ?? 0}
+                          onChange={(event) => updatePlanField(plan.id, "extraLocationPrice", event.target.value)}
+                          className="h-9 w-24"
+                          aria-label="Extra location price"
+                        />
+                      </div>
                     </div>
-                  </td>
-                  <td>
-                    <Button
-                      size="sm"
-                      onClick={() => savePlan(plan)}
-                      disabled={savingPlanId === plan.id}
-                    >
+                  </TableCell>
+                  <TableCell className={`${tableCellClass} pt-[26px] text-right`}>
+                    <Button size="sm" onClick={() => savePlan(plan)} disabled={savingPlanId === plan.id}>
                       {savingPlanId === plan.id ? "Saving..." : "Save"}
                     </Button>
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))
             )}
-          </tbody>
-        </table>
-      </div>
+          </TableBody>
+        </Table>
+      </TableCard>
     </SettingsLayout>
   );
 }

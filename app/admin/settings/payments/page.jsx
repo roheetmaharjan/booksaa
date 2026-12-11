@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { AlertCircle, CheckCircle2, Shield } from 'lucide-react';
 import { api } from '@/utils/api';
+import { PageHeader, PageLoader } from "@/components/components_admin/AdminUI";
 
 function PaymentSettingsContent() {
   const [secretKey, setSecretKey] = useState('');
@@ -69,15 +70,11 @@ function PaymentSettingsContent() {
   };
 
   if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <p className="text-gray-500">Loading...</p>
-      </div>
-    );
+    return <PageLoader />;
   }
 
   return (
-    <div className="space-y-6">
+    <div className="max-w-4xl space-y-6">
       {/* Status Alert */}
       {status?.configured && (
         <Alert className="bg-green-50 border-green-200">
@@ -106,7 +103,7 @@ function PaymentSettingsContent() {
       )}
 
       {/* Main Configuration Card */}
-      <Card>
+      <Card className="bg-white shadow-sm">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Shield className="h-5 w-5" />
@@ -127,7 +124,7 @@ function PaymentSettingsContent() {
         <CardContent>
           <form onSubmit={handleSave} className="space-y-6">
             {/* Mode Selection */}
-            <div className="flex items-center gap-4 p-4 bg-gray-50 rounded-lg border">
+            <div className="flex flex-col gap-3 rounded-lg border bg-slate-50 p-4 sm:flex-row sm:items-center sm:gap-4">
               <div className="flex-1">
                 <h3 className="font-semibold">Mode</h3>
                 <p className="text-sm text-gray-600">
@@ -159,7 +156,7 @@ function PaymentSettingsContent() {
             {/* Secret Key */}
             <div>
               <Label htmlFor="secretKey">Secret Key</Label>
-              <div className="flex gap-2 mt-2">
+              <div className="mt-2 flex flex-col gap-2 sm:flex-row">
                 <Input
                   id="secretKey"
                   type={showSecretKey ? 'text' : 'password'}
@@ -207,13 +204,13 @@ function PaymentSettingsContent() {
               <ol className="text-sm text-blue-800 space-y-2 ml-4 list-decimal">
                 <li>Go to Stripe Dashboard → Webhooks</li>
                 <li>Click "Add an endpoint"</li>
-                <li>Set URL to: <code className="bg-blue-100 px-2 py-1 rounded">{typeof window !== 'undefined' ? window.location.origin : ''}/api/webhooks/stripe</code></li>
+                <li>Set URL to: <code className="break-all rounded bg-blue-100 px-2 py-0.5">{typeof window !== 'undefined' ? window.location.origin : ''}/api/webhooks/stripe</code></li>
                 <li>Select events: payment_intent.*, charge.dispute.*</li>
-                <li>Copy your signing secret and add to .env: <code className="bg-blue-100 px-2 py-1 rounded">STRIPE_WEBHOOK_SECRET</code></li>
+                <li>Copy your signing secret and add to .env: <code className="break-all rounded bg-blue-100 px-2 py-0.5">STRIPE_WEBHOOK_SECRET</code></li>
               </ol>
             </div>
 
-            <div className="flex gap-3 justify-end pt-4 border-t">
+            <div className="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:justify-end">
               <Button
                 type="button"
                 variant="outline"
@@ -233,7 +230,7 @@ function PaymentSettingsContent() {
       </Card>
 
       {/* Configuration Info */}
-      <Card>
+      <Card className="bg-white shadow-sm">
         <CardHeader>
           <CardTitle>How It Works</CardTitle>
         </CardHeader>
@@ -271,7 +268,7 @@ function PaymentSettingsContent() {
 export default function PaymentsPage() {
   return (
     <SettingsLayout>
-      <h4 className="page-title">Payments</h4>
+      <PageHeader title="Payments" description="Connect Stripe to take subscription payments from businesses." />
       <PaymentSettingsContent />
     </SettingsLayout>
   );

@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { dataTableClass, tableFrameClass, TableFrame } from "@/components/common/DataTable";
 import { SettingSwitch } from "@/components/settings/BusinessSettingsForm";
 
 const RULE_LABELS = {
@@ -398,8 +399,8 @@ export default function Deposits({ slug, onNavigateTab }) {
               {visibleServices.length === 0 ? (
                 <p className="rounded border py-6 text-center text-sm text-muted-foreground">No services match your filters.</p>
               ) : (
-                <div className="overflow-x-auto rounded-lg border">
-                  <Table>
+                <div className={tableFrameClass}>
+                  <Table className={dataTableClass}>
                     <TableHeader>
                       <TableRow>
                         <TableHead className="min-w-48">Service</TableHead>

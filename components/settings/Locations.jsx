@@ -5,6 +5,7 @@ import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { dataTableClass, tableFrameClass, TableFrame } from "@/components/common/DataTable";
 import { InfoIcon } from "@phosphor-icons/react";
 import { PencilIcon, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -68,7 +69,8 @@ export default function Locations({ form, selectedLocationId, refreshBusiness })
           </div>
         )}
         {selectedLocations.length > 0 && (
-          <Table className="border">
+          <TableFrame>
+          <Table className={dataTableClass}>
             <TableHeader>
               <TableRow>
                 <TableHead>Branch Name</TableHead>
@@ -113,6 +115,7 @@ export default function Locations({ form, selectedLocationId, refreshBusiness })
               ))}
             </TableBody>
           </Table>
+          </TableFrame>
         )}
       </div>
       <AddLocation open={openAddLocation} setAddLocationOpen={setOpenAddLocation} vendorId={form.id} vendor={form} location={editingLocation} onAdded={(savedLocation) => refreshBusiness(savedLocation?.id || selectedLocationId)} />

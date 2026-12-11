@@ -65,6 +65,8 @@ export default function BusinessSignupPage() {
   const [locationData, setLocationData] = useState({});
   const [categories, setCategories] = useState([]);
   const [plans, setPlans] = useState([]);
+  const [formsAddOn, setFormsAddOn] = useState(null);
+  const [formsAddonEnabled, setFormsAddonEnabled] = useState(false);
   const [setup, setSetup] = useState(initialSetup);
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(true);
@@ -87,6 +89,7 @@ export default function BusinessSignupPage() {
 
         setCategories(options.categories || []);
         setPlans(nextPlans);
+        setFormsAddOn(options.addOns?.find((addOn) => addOn.key === "forms") || null);
         setSubscriptionCounts({
           professionals: requestedProfessionals,
           locations: requestedLocations,
@@ -212,6 +215,7 @@ export default function BusinessSignupPage() {
       name: form.name.trim(),
       categoryId: form.categoryId,
       planId: form.planId,
+      formsAddonEnabled,
       address: lf.address,
       city: lf.city,
       postal_code: lf.postal_code,
@@ -244,7 +248,7 @@ export default function BusinessSignupPage() {
 
       toast.success("Your trial is active. Welcome to Booksaa.");
       const vendorSlug = data.vendor?.slug;
-      const redirectUrl = vendorSlug ? `/${vendorSlug}?setup=step4` : "/auth/login";
+      const redirectUrl = vendorSlug ? (formsAddonEnabled ? `/${vendorSlug}/forms` : `/${vendorSlug}?setup=step4`) : "/auth/login";
 
       await router.push(redirectUrl);
       if (typeof window !== "undefined") window.location.href = redirectUrl;
@@ -400,6 +404,15 @@ export default function BusinessSignupPage() {
                                 </Select>
                               </Field>
                             </div>
+                            {formsAddOn && <label className="flex items-start gap-3 rounded-lg border p-4">
+                              <input type="checkbox" className="mt-1" checked={formsAddonEnabled} onChange={(event) => setFormsAddonEnabled(event.target.checked)} />
+                              <span>
+                                <span className="block font-medium">Enable Forms {formsAddOn.isFree ? "(Free)" : `($${Number(formsAddOn.monthlyPrice).toFixed(2)}/month)`}</span>
+                                <span className="mt-1 block text-sm text-slate-500">
+                                  {formsAddOn.isFree ? "Create your business Forms workspace during registration." : "Choose Forms now; you will confirm the prorated charge and add a payment method after creating your account."}
+                                </span>
+                              </span>
+                            </label>}
                           </div>
                         </div>
                       )}

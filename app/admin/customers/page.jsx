@@ -1,12 +1,11 @@
-// import UsersLayout from "../users/layout";
 import { UsersLayout } from "@/app/admin/layout";
+import { PageHeader, ComingSoon } from "@/components/components_admin/AdminUI";
 
 export default function CustomersList() {
   return (
     <UsersLayout>
-      <div className="flex flex-row justify-between w-full">
-        <h4 className="page-title">Customers</h4>
-      </div>
+      <PageHeader title="Customers" description="Customers who have booked with businesses on the platform." />
+      <ComingSoon title="No customer list yet" description="Customer records will appear here." />
     </UsersLayout>
   );
 }

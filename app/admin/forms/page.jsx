@@ -1,46 +1,87 @@
 "use client";
 
-import AdminLayout from "@/app/admin/layout";
-import { Button } from "@/components/ui/button";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { Card } from "@/components/ui/card";
+import { PageHeader, PageLoader, ComingSoon } from "@/components/components_admin/AdminUI";
+import { Badge } from "@/components/ui/badge";
 
 export default function FormsPage() {
-  const [opening, setOpening] = useState(false);
+  const [businesses, setBusinesses] = useState([]);
+  const [partnerForms, setPartnerForms] = useState([]);
+  const [partnerFormsError, setPartnerFormsError] = useState("");
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const openBuilder = async () => {
-    setOpening(true);
-    setError("");
-    try {
-      const response = await fetch("/api/integrations/forms/session", { method: "POST" });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Unable to open the form builder.");
-      if (!result.data?.url) throw new Error("Form Service did not return a builder URL.");
-      window.location.assign(result.data.url);
-    } catch (requestError) {
-      setError(requestError.message || "Unable to connect to Form Service.");
-      setOpening(false);
-    }
-  };
+  useEffect(() => {
+    let active = true;
+    fetch("/api/integrations/forms/businesses", { cache: "no-store" })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Unable to load business forms.");
+        if (active) {
+          setBusinesses(data.businesses || []);
+          setPartnerForms(data.partnerForms || []);
+          setPartnerFormsError(data.partnerFormsError || "");
+        }
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message || "Unable to load business forms.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // const filteredBusinesses = useMemo(() => {
+  //   const query = search.trim().toLowerCase();
+  //   if (!query) return businesses;
+  //   return businesses.filter((business) => [business.name, business.user?.email].some((value) => value?.toLowerCase().includes(query)));
+  // }, [businesses, search]);
+  const totalForms = partnerForms.length + businesses.reduce((total, business) => total + business.forms.length, 0);
 
   return (
-    <AdminLayout>
-      <div className="container-fluid py-6">
-        <h1 className="page-title">Forms</h1>
-        <p className="mt-2 text-gray-600">
-          Create, edit, publish, and manage Booksaa forms in the Form Service builder.
+    <div className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8">
+      <PageHeader
+        title="Forms"
+        description="Forms created in Booksaa's default Form Service workspace."
+        actions={<Badge variant="secondary" className="shadow-none">{totalForms} forms</Badge>}
+      />
+
+      {loading ? (
+        <PageLoader label="Loading forms..." />
+      ) : error ? (
+        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
         </p>
-        <div className="mt-6 rounded-lg border bg-white p-6">
-          <h2 className="text-lg font-semibold">Form builder</h2>
-          <p className="mt-2 text-sm text-gray-600">
-            Your forms are isolated to the Booksaa partner account configured for this connection.
-          </p>
-          <Button className="mt-4" onClick={openBuilder} disabled={opening}>
-            {opening ? "Connecting..." : "Open form builder"}
-          </Button>
-          {error && <p className="mt-3 text-sm text-red-600" role="alert">{error}</p>}
+      ) : partnerFormsError ? (
+        <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          {partnerFormsError}
+        </p>
+      ) : partnerForms.length ? (
+        <FormList forms={partnerForms} />
+      ) : (
+        <ComingSoon title="No forms yet" description="No partner workspace forms are available." />
+      )}
+    </div>
+  );
+}
+
+function FormList({ forms }) {
+  return (
+    <Card className="divide-y overflow-hidden bg-white shadow-sm">
+      {forms.map((form) => (
+        <div key={form.id || form._id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 hover:bg-muted/40 sm:px-5">
+          <div className="min-w-0">
+            <p className="truncate font-medium text-foreground">{form.name || form.title || "Untitled form"}</p>
+            {form.updatedAt && <p className="text-xs text-muted-foreground">Updated {new Date(form.updatedAt).toLocaleDateString()}</p>}
+          </div>
+          <Badge variant="outline" className="shadow-none">{form.status || (form.published ? "Published" : "Draft")}</Badge>
         </div>
-      </div>
-    </AdminLayout>
+      ))}
+    </Card>
   );
 }

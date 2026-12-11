@@ -46,6 +46,10 @@ export async function GET(request) {
             extraProfessionalPrice: true,
           },
         },
+        addOns: {
+          where: { status: "ACTIVE" },
+          include: { addOn: true },
+        },
 
         // fetch latest subscription with all entitlements
         subscriptions: {
@@ -116,6 +120,11 @@ export async function GET(request) {
         { status: 404 }
       );
     }
+
+    const freeForms = await prisma.addOn.findFirst({
+      where: { key: "forms", isFree: true, featureAvailable: true },
+      select: { id: true },
+    });
     if (session.role === "VENDOR" && requestedSlug && vendor.slug !== requestedSlug) {
       return NextResponse.json({ error: "You do not have access to this business." }, { status: 403 });
     }
@@ -174,6 +183,17 @@ export async function GET(request) {
         name: vendor.name,
         slug: vendor.slug,
         image: vendor.image,
+        addOns: vendor.addOns.map((item) => ({
+          id: item.id,
+          key: item.addOn.key,
+          name: item.addOn.name,
+          isFree: item.addOn.isFree,
+          complimentary: item.complimentary,
+          monthlyPrice: Number(item.monthlyPrice),
+          activationDate: item.activationDate,
+          nextBillingDate: item.nextBillingDate,
+        })),
+        formsAddOnAvailable: Boolean(freeForms),
 
         defaultLocationId: defaultLocation?.id || null,
 

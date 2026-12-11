@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { CalendarDays, LoaderCircle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PageHeader, TableCard, tableHeadRowClass, tableHeadClass } from "@/components/components_admin/AdminUI";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 function formatDate(value) {
@@ -37,30 +38,31 @@ export default function DemoRequestsPage() {
   }, []);
 
   return (
-    <div className="container-fluid space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="page-title">Demo requests</h1>
-          <p className="mt-1 text-sm text-slate-500">Review businesses that requested a personalized Booksaa demo.</p>
-        </div>
-        <Button variant="outline" onClick={loadRequests} disabled={loading}>
-          <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-          Refresh
-        </Button>
-      </div>
+    <div className="mx-auto w-full max-w-[1400px] space-y-5 px-4 py-6 sm:px-6 lg:px-8">
+      <PageHeader
+        className="mb-0"
+        title="Demo requests"
+        description="Review businesses that requested a personalized Booksaa demo."
+        actions={
+          <Button variant="outline" onClick={loadRequests} disabled={loading}>
+            <RefreshCw className={loading ? "animate-spin" : ""} />
+            Refresh
+          </Button>
+        }
+      />
 
-      {error && <p role="alert" className="rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <Table>
+      <TableCard footer={`${requests.length} ${requests.length === 1 ? "request" : "requests"}`}>
+        <Table className="[&_td]:px-4 [&_td]:py-3">
           <TableHeader>
-            <TableRow className="bg-slate-50 hover:bg-slate-50">
-              <TableHead>Contact</TableHead>
-              <TableHead>Business</TableHead>
-              <TableHead>Industry</TableHead>
-              <TableHead>Locations / team</TableHead>
-              <TableHead>Phone / email</TableHead>
-              <TableHead>Submitted</TableHead>
+            <TableRow className={tableHeadRowClass}>
+              <TableHead className={tableHeadClass}>Contact</TableHead>
+              <TableHead className={tableHeadClass}>Business</TableHead>
+              <TableHead className={tableHeadClass}>Industry</TableHead>
+              <TableHead className={tableHeadClass}>Locations / team</TableHead>
+              <TableHead className={tableHeadClass}>Phone / email</TableHead>
+              <TableHead className={tableHeadClass}>Submitted</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -100,8 +102,7 @@ export default function DemoRequestsPage() {
             ))}
           </TableBody>
         </Table>
-      </div>
-      <p className="text-sm text-slate-500">{requests.length} {requests.length === 1 ? "request" : "requests"}</p>
+      </TableCard>
     </div>
   );
 }

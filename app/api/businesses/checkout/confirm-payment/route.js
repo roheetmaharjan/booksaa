@@ -6,6 +6,7 @@ import { confirmPaymentIntent, getStripeClient, attachPaymentMethod, setDefaultP
 import { createVendorSubscription } from "@/lib/subscriptions";
 import { ACTIVE_SUBSCRIPTION_STATUSES, getSubscriptionState } from "@/lib/subscription-state";
 import { sendSubscriptionUpgradeEmail } from "@/lib/emails/subscriptionUpgradeSuccess";
+import { reactivateSuspendedVendorAddOns } from "@/lib/addons";
 
 export async function POST(request) {
   try {
@@ -192,6 +193,7 @@ export async function POST(request) {
         },
       });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    await reactivateSuspendedVendorAddOns(vendor.id, expiryDate);
 
     // Send confirmation email
     try {

@@ -29,6 +29,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { dataTableClass, tableFrameClass, TableFrame } from "@/components/common/DataTable";
 import { formatVendorCurrency } from "@/lib/vendor-currency";
 
 const paymentData = [
@@ -247,7 +248,8 @@ export default function ReportsPage() {
           </CardHeader>
 
           <CardContent>
-            <Table>
+            <TableFrame>
+            <Table className={dataTableClass}>
               <TableHeader>
                 <TableRow>
                   <TableHead>Service</TableHead>
@@ -272,6 +274,7 @@ export default function ReportsPage() {
                 ))}
               </TableBody>
             </Table>
+            </TableFrame>
           </CardContent>
         </Card>
       </div>

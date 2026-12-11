@@ -3,6 +3,7 @@ import {
   processAutoRenewals,
   sendSubscriptionWarnings,
   retryFailedPayments,
+  syncExpiredVendorAddOns,
 } from '@/lib/auto-renewal';
 
 export async function GET(request) {
@@ -26,6 +27,7 @@ export async function GET(request) {
 
     // Retry failed payments
     const retryResult = await retryFailedPayments();
+    const addonSyncResult = await syncExpiredVendorAddOns();
 
     const result = {
       status: 'success',
@@ -33,6 +35,7 @@ export async function GET(request) {
       processAutoRenewals: renewalResult,
       sendSubscriptionWarnings: warningResult,
       retryFailedPayments: retryResult,
+      syncExpiredVendorAddOns: addonSyncResult,
     };
 
     console.log('Auto-renewal cron job completed', result);
